@@ -1,5 +1,5 @@
 # Retakes docs/screenshot.jpg from the live app whenever a new version goes out, so the README and this
-# project's card on https://mendus59.github.io always show the current app. Runs after each Pages deploy
+# project's card on https://patmendus.com always show the current app. Runs after each Pages deploy
 # started by a push (not scheduled data refreshes), on each published release, and on demand. The shared
 # workflow only commits when the picture changed noticeably and uploads no artifacts.
 name: Screenshot
@@ -24,4 +24,4 @@ jobs:
     permissions:
       contents: write
     with:
-      url: https://mendus59.github.io/is_this_normal/
+      url: https://hownormalisthis.com/

@@ -1,5 +1,5 @@
 # Checks the README's site-summary section, which is copied daily onto this project's
-# card on https://mendus59.github.io. See "Site summary" in CLAUDE.md.
+# card on https://patmendus.com. See "Site summary" in CLAUDE.md.
 name: Site summary
 
 on:
