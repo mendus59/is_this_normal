@@ -21,7 +21,7 @@ Is a Supreme Court ruling, executive action, or contentious law "normal"? This
 project measures each one since 2000 against the precedent, statute text,
 comparable actions, and public data that existed when it happened.
 
-- **`web/`**: the static site (Astro), deployed to GitHub Pages. No cookies or analytics.
+- **`web/`**: the static site (Astro), deployed to GitHub Pages. No cookies and no tracking of personal data; an anonymous [GoatCounter](https://www.goatcounter.com/) visit count only.
 - **`pipeline/`**: the `itn` command: free ingestion of public records, export to
   static files, and paid AI analysis that only runs when you start it.
 - **`schema/`**: Postgres migrations.
