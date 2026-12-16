@@ -12,6 +12,7 @@ scores it again, and its citations are extracted again (run `text-citations` aft
 Bad texts of other kinds (rulings) are only reported.
 """
 
+import hashlib
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -69,34 +70,46 @@ def text_changed(conn, aid: str) -> None:
     conn.execute("DELETE FROM component WHERE artifact_id = %s AND kind = 'text'", (aid,))
 
 
-def run(conn, r2, max_minutes: float = 95, log=print) -> int:
+def run(conn, r2, max_minutes: float = 95, log=print, ids: list[str] | None = None) -> int:
+    """ids: items to treat as changed even though their stored text now looks right (one
+    whose real text was stored by a run that stopped before recording it)."""
     deadline = time.monotonic() + max_minutes * 60
     bad_arts, bad_comps = find_bad(conn, r2, deadline, log)
     log(f"Texts that are a web page, not the document: {len(bad_arts)} items, {len(bad_comps)} opinions")
-    fixed = unlinked = 0
-    with http.client() as client:
-        for aid, typ, key, metadata, reason in bad_arts:
-            if typ not in ("executive_document", "public_law"):
-                log(f"  {aid}: {reason}; no refetch for {typ}, left as it was")
-                continue
-            text = refetch(client, typ, aid, metadata or {})
-            if text:
-                digest = r2.put_text(key, text)
-                conn.execute("UPDATE artifact SET text_sha256 = %s,"
-                             " metadata = metadata || %s WHERE id = %s",
-                             (digest, Jsonb({"text_pending": False}), aid))
-                fixed += 1
-                log(f"  {aid}: {reason}; real text stored")
-            else:
-                # Show no text rather than the page; ingest fetches it once it is posted.
-                conn.execute("UPDATE artifact SET text_key = NULL, text_sha256 = NULL,"
-                             " metadata = (metadata - 'text_missing') || %s WHERE id = %s",
-                             (Jsonb({"text_pending": True}), aid))
-                unlinked += 1
-                log(f"  {aid}: {reason}; real text not available yet, unlinked for now")
-            text_changed(conn, aid)
-            conn.commit()
+    for aid, typ, key, metadata, reason in bad_arts:
+        log(f"  {aid} ({typ}): {reason}")
     for cid, aid, key, reason in bad_comps:
         log(f"  {cid}: {reason}; left as it was")
+    fixed = unlinked = 0
+    # The check above can take long enough for the server to drop an idle connection.
+    with db.connect() as wconn, http.client() as client:
+        for aid in ids or []:
+            text_changed(wconn, aid)
+            wconn.commit()
+            log(f"  {aid}: marked to be scored again")
+        for aid, typ, key, metadata, reason in bad_arts:
+            if typ not in ("executive_document", "public_law"):
+                log(f"  {aid}: no refetch for {typ}, left as it was")
+                continue
+            text = refetch(client, typ, aid, metadata or {})
+            # Record the change before storing the text, so a run that stops part way
+            # leaves the bad text in place to be found and fixed by the next run.
+            text_changed(wconn, aid)
+            if text:
+                digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                wconn.execute("UPDATE artifact SET text_sha256 = %s,"
+                              " metadata = metadata || %s WHERE id = %s",
+                              (digest, Jsonb({"text_pending": False}), aid))
+                r2.put_text(key, text)
+                fixed += 1
+                log(f"  {aid}: real text stored")
+            else:
+                # Show no text rather than the page; ingest fetches it once it is posted.
+                wconn.execute("UPDATE artifact SET text_key = NULL, text_sha256 = NULL,"
+                              " metadata = (metadata - 'text_missing') || %s WHERE id = %s",
+                              (Jsonb({"text_pending": True}), aid))
+                unlinked += 1
+                log(f"  {aid}: real text not available yet, unlinked for now")
+            wconn.commit()
     log(f"Fixed {fixed} texts, unlinked {unlinked} until their text is posted")
     return fixed + unlinked

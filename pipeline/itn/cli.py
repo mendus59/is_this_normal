@@ -45,16 +45,17 @@ def cmd_ingest(args) -> None:
             conn, r2=r2, fetch_text=not args.no_text, max_minutes=args.scotus_minutes),
         "scotus-repair": lambda conn: scotus_repair.run(conn, r2=r2),
         "tidy-texts": lambda conn: tidy_texts.run(conn, r2=r2, max_minutes=args.max_minutes),
-        "fix-pages": lambda conn: fix_pages.run(conn, r2=r2, max_minutes=args.max_minutes),
+        "fix-pages": lambda conn: fix_pages.run(conn, r2=r2, max_minutes=args.max_minutes, ids=args.ids),
         "scotus": lambda conn: courtlistener_scotus.run(
             conn, r2=r2, since=args.since_date, fetch_text=not args.no_text,
             max_minutes=args.scotus_minutes),
     }
-    with db.connect() as conn:
-        # One-off jobs run only when named.
-        for name in args.sources or [n for n in runners if n not in ON_DEMAND]:
+    # One-off jobs run only when named. A fresh connection per source, because the server
+    # drops one left idle while a long job works through R2.
+    for name in args.sources or [n for n in runners if n not in ON_DEMAND]:
+        with db.connect() as conn:
             n = runners[name](conn)
-            print(f"{name}: {n} documents")
+        print(f"{name}: {n} documents")
 
 
 def cmd_publish(args) -> None:
@@ -552,6 +553,8 @@ def main(argv=None) -> None:
                      help="CourtListener: time budget, long enough to wait out two hourly limits")
     ing.add_argument("--max-minutes", type=float, default=95,
                      help="Congress.gov and Supreme Court: stop cleanly after this long; the next run resumes")
+    ing.add_argument("--ids", nargs="*", default=[],
+                     help="fix-pages: also score these items again and re-extract their citations")
     ing.add_argument("--no-text", action="store_true", help="metadata only, skip R2 uploads")
     ing.set_defaults(fn=cmd_ingest)
 
