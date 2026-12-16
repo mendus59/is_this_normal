@@ -12,7 +12,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from itn import http, ligatures
+from itn import http, ligatures, pagecheck
 from itn.http import get
 from itn.ingest import congress_laws
 
@@ -60,7 +60,7 @@ def laws(conn, r2, deadline: float, log=print) -> int:
                 return aid, None
             c, n = _LAW_ID.match(aid).groups()
             resp = get(client, congress_laws.GOVINFO_TEXT.format(c=c, n=n))
-            if not resp.is_success or "<pre" not in resp.text.lower():
+            if not resp.is_success or pagecheck.gpo_problem(resp.text, str(resp.url)):
                 return aid, False
             return aid, r2.put_text(key, congress_laws.law_text(resp.text))
 

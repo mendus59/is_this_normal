@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 import httpx
 
-from itn import db, http, ids
+from itn import db, http, ids, pagecheck
 from itn.config import CONTENTIOUS_THRESHOLD, SCOPE_START, require
 from itn.http import get
 
@@ -25,6 +25,9 @@ FIRST_CONGRESS = 106  # 1999-2000; laws enacted before 2000-01-01 are filtered o
 # Stay under 5,000 requests per hour.
 API_DELAY_SECONDS = 0.8
 GOVINFO_TEXT = "https://www.govinfo.gov/content/pkg/PLAW-{c}publ{n}/html/PLAW-{c}publ{n}.htm"
+# GovInfo posts a law's text some weeks after enactment. Until a law is this old, a missing
+# text is looked for again on every run instead of being recorded as missing.
+TEXT_GRACE_DAYS = 180
 GOVINFO_PDF = "https://www.govinfo.gov/content/pkg/PLAW-{c}publ{n}/pdf/PLAW-{c}publ{n}.pdf"
 
 BILL_TYPE_URL = {"HR": "house-bill", "S": "senate-bill", "HJRES": "house-joint-resolution",
@@ -191,6 +194,14 @@ def law_text(page: str) -> str:
     return "\n".join(line.rstrip() for line in body.split("\n")).strip("\n") + "\n"
 
 
+def text_overdue(enacted: str | None, today: dt.date | None = None) -> bool:
+    """Whether a law is old enough that a text GovInfo still lacks counts as missing."""
+    if not enacted:
+        return True
+    today = today or dt.date.today()
+    return (today - dt.date.fromisoformat(enacted[:10])).days > TEXT_GRACE_DAYS
+
+
 def law_details(api: CongressAPI, client, bill: dict) -> tuple[str | None, str | None, list[dict]]:
     """Enactment date, latest CRS summary, and recorded final-passage votes."""
     path = f"/bill/{bill['congress']}/{bill['type'].lower()}/{bill['number']}"
@@ -264,13 +275,24 @@ def run(conn, r2=None, since_congress: int | None = None, fetch_text: bool = Tru
                 artifact = to_artifact(bill, law_number, enacted, summary, votes)
                 if fetch_text and r2 and not (row and row[1]):
                     c, n = law_number.split("-")
-                    resp = get(client, GOVINFO_TEXT.format(c=c, n=n))
-                    if resp.is_success:
+                    url = GOVINFO_TEXT.format(c=c, n=n)
+                    resp = get(client, url)
+                    # GovInfo answers a law it has not posted yet with a "Page Not Found"
+                    # page and status 200, so check the page is the law's text.
+                    reason = (pagecheck.gpo_problem(resp.text, str(resp.url)) if resp.is_success
+                              else f"status {resp.status_code}")
+                    if not reason:
                         key_ = ids.text_key(artifact["id"])
                         artifact["text_key"] = key_
                         artifact["text_sha256"] = r2.put_text(key_, law_text(resp.text))
-                    else:
+                        if row:
+                            # Scored before its text arrived: score it again with the text.
+                            db.unscore(conn, artifact["id"])
+                    elif text_overdue(enacted):
                         artifact["metadata"]["text_missing"] = True
+                    else:
+                        print(f"{law_number}: GovInfo text not posted yet ({reason}); retrying next run",
+                              flush=True)
                 db.upsert_artifact(conn, artifact)
                 conn.commit()
                 count += 1
