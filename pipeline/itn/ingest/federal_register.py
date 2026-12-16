@@ -11,7 +11,7 @@ from collections.abc import Iterator
 
 import httpx
 
-from itn import db, http, ids
+from itn import db, http, ids, pagecheck
 from itn.config import SCOPE_START
 from itn.http import get
 
@@ -26,6 +26,43 @@ FIELDS = [
 
 def _slug(value: str | None) -> str | None:
     return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_") if value else None
+
+
+# GovInfo serves the same GPO text page as raw_text_url, which redirects there; it is the
+# fallback when the Federal Register sends automated clients to its bot check instead.
+GOVINFO_TEXT = "https://www.govinfo.gov/content/pkg/FR-{date}/html/{number}.htm"
+_RAW_DATE = re.compile(r"/full_text/text/(\d{4})/(\d{2})/(\d{2})/")
+
+
+def govinfo_url(metadata: dict) -> str | None:
+    """GovInfo's copy of a document's text, dated by its raw_text_url (the publication date)."""
+    m = _RAW_DATE.search(metadata.get("raw_text_url") or "")
+    number = metadata.get("fr_document_number")
+    return GOVINFO_TEXT.format(date="-".join(m.groups()), number=number) if m and number else None
+
+
+def download_text(client: httpx.Client, metadata: dict) -> tuple[str, str | None]:
+    """("ok", text), ("missing", None) when there is no plain-text rendition, or
+    ("pending", None) when every source answered with an error or a page that is not
+    the document (bot check, error page), so the text is fetched again on a later run."""
+    status = "missing"
+    for url in (metadata.get("raw_text_url"), govinfo_url(metadata)):
+        if not url:
+            continue
+        resp = get(client, url)
+        if resp.status_code == 404:
+            continue
+        if resp.is_error:
+            # Still rate limited after retries.
+            print(f"{resp.status_code} for {url}; trying the next source", flush=True)
+            status = "pending"
+            continue
+        if reason := pagecheck.gpo_problem(resp.text, str(resp.url)):
+            print(f"{url} did not return the document ({reason}); trying the next source", flush=True)
+            status = "pending"
+            continue
+        return "ok", resp.text
+    return status, None
 
 
 # Pause between plain-text downloads so a full backfill stays under the site's rate limit.
@@ -106,18 +143,21 @@ def run(conn, r2=None, since_year: int | None = None, fetch_text: bool = True) -
                 ).fetchone()
                 if fetch_text and r2 and raw_url and not (has_text and has_text[0]):
                     time.sleep(TEXT_DELAY_SECONDS)
-                    resp = get(client, raw_url)
-                    if resp.status_code == 404:
+                    status, text = download_text(client, artifact["metadata"])
+                    if status == "missing":
                         # Older documents often have no plain-text rendition; keep the PDF link.
                         artifact["metadata"]["text_missing"] = True
-                    elif resp.is_error:
-                        # Still rate limited after retries: keep the metadata and fetch text later.
-                        print(f"{resp.status_code} for {raw_url}; text deferred", flush=True)
+                    elif status == "pending":
+                        print(f"{artifact['id']}: text deferred to a later run", flush=True)
                         artifact["metadata"]["text_pending"] = True
                     else:
                         key = ids.text_key(artifact["id"])
                         artifact["text_key"] = key
-                        artifact["text_sha256"] = r2.put_text(key, resp.text)
+                        artifact["text_sha256"] = r2.put_text(key, text)
+                        artifact["metadata"]["text_pending"] = False
+                        if has_text:
+                            # Scored before its text arrived: score it again with the text.
+                            db.unscore(conn, artifact["id"])
                 db.upsert_artifact(conn, artifact)
                 # Commit per document: rate-limit backoff can outlast the database's
                 # idle-in-transaction timeout.

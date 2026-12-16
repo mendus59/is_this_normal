@@ -58,6 +58,12 @@ def upsert_artifact(conn: psycopg.Connection, a: dict) -> None:
     )
 
 
+def unscore(conn: psycopg.Connection, artifact_id: str) -> None:
+    """Retire an item's current score so the next `analyze --unscored` scores it again
+    (used when its text changes after it was scored)."""
+    conn.execute("UPDATE score SET current = false WHERE artifact_id = %s AND current", (artifact_id,))
+
+
 def get_cursor(conn: psycopg.Connection, source: str) -> dict | None:
     row = conn.execute("SELECT cursor FROM ingest_cursor WHERE source = %s", (source,)).fetchone()
     return row[0] if row else None
