@@ -135,3 +135,57 @@ def test_new_law_text_is_retried_not_marked_missing():
     assert not congress_laws.text_overdue("2026-12-09", today)
     assert congress_laws.text_overdue("2025-01-03", today)
     assert congress_laws.text_overdue(None, today)
+
+
+class _Conn:
+    def __init__(self, arts=(), comps=()):
+        self.arts, self.comps, self.sql = list(arts), list(comps), []
+
+    def execute(self, q, params=None):
+        self.sql.append((q, params))
+        rows = self.arts if "FROM artifact WHERE text_key" in q else self.comps if "FROM component" in q else []
+        return type("R", (), {"fetchall": lambda _s: rows})()
+
+    def commit(self):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+class _R2:
+    def __init__(self, texts):
+        self.texts, self.put = texts, {}
+
+    def get_text(self, key):
+        return self.texts.get(key)
+
+    def put_text(self, key, text):
+        self.put[key] = text
+
+
+def test_fix_pages_refetches_and_unlinks(monkeypatch):
+    from itn.ingest import fix_pages
+
+    arts = [("fr/2026-24997", "executive_document", "text/fr/2026-24997.txt", META),
+            ("pl/119-156", "public_law", "text/pl/119-156.txt", {}),
+            ("eo/1", "executive_document", "text/eo/1.txt", {})]
+    r2 = _R2({"text/fr/2026-24997.txt": FR_BOT_CHECK, "text/pl/119-156.txt": STORED_NOT_FOUND,
+              "text/eo/1.txt": GPO_FR})
+    writes = _Conn()
+    monkeypatch.setattr(fix_pages.db, "connect", lambda: writes)
+    routes = {
+        META["raw_text_url"]: (200, FR_BOT_CHECK, None),
+        federal_register.govinfo_url(META): (200, GPO_FR, None),
+        congress_laws.GOVINFO_TEXT.format(c="119", n="156"): (302, "", "https://www.govinfo.gov/error"),
+        "https://www.govinfo.gov/error": (200, GOVINFO_NOT_FOUND, None),
+    }
+    monkeypatch.setattr(fix_pages.http, "client", lambda: _client(routes))
+    assert fix_pages.run(_Conn(arts), r2, log=lambda m: None, ids=["eo/2"]) == 2
+    assert r2.put == {"text/fr/2026-24997.txt": GPO_FR}
+    retired = [p[0] for q, p in writes.sql if q.startswith("UPDATE score")]
+    assert retired == ["eo/2", "fr/2026-24997", "pl/119-156"]
+    assert any("text_key = NULL" in q and p[-1] == "pl/119-156" for q, p in writes.sql)
