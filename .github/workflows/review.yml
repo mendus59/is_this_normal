@@ -33,6 +33,11 @@ on:
       sample_band:
         description: "export sample: only model-rated items with raw score in this range, e.g. 0.6 0.8"
         required: false
+      reviewer:
+        description: "export/import: the session model doing the review (recorded as the score's model)"
+        type: choice
+        options: ["claude-fable-5-2 (session)", "claude-opus-5-5 (session)"]
+        default: "claude-fable-5-2 (session)"
       batch:
         description: "batch name: export writes reviews/<batch>/packets.jsonl; import reads reviews/<batch>/"
         required: false
@@ -59,6 +64,7 @@ jobs:
       BATCH: ${{ inputs.batch }}
       SAMPLE: ${{ inputs.sample }}
       SAMPLE_BAND: ${{ inputs.sample_band }}
+      REVIEWER: ${{ inputs.reviewer }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,7 +78,7 @@ jobs:
         run: |
           case "$BATCH" in *[!A-Za-z0-9_-]*|"") echo "batch must be letters, digits, - or _"; exit 1;; esac
           args=(--max-raw "${{ inputs.max_raw }}" --min-confidence "${{ inputs.min_confidence }}"
-                --limit "${{ inputs.limit }}" --out "reviews/$BATCH/packets.jsonl")
+                --limit "${{ inputs.limit }}" --reviewer "$REVIEWER" --out "reviews/$BATCH/packets.jsonl")
           [ -n "$IDS" ] && args+=(--ids $IDS)
           [ -n "$TYPE" ] && args+=(--type "$TYPE")
           case "$SAMPLE" in "") ;; *[!0-9]*) echo "sample must be a number"; exit 1;; *) args+=(--sample "$SAMPLE" --seed "$BATCH");; esac
@@ -91,7 +97,7 @@ jobs:
         if: inputs.action == 'import'
         run: |
           case "$BATCH" in *[!A-Za-z0-9_-]*|"") echo "batch must be letters, digits, - or _"; exit 1;; esac
-          itn review import --packets "reviews/$BATCH/packets.jsonl" --answers reviews/$BATCH/answers*.jsonl
+          itn review import --reviewer "$REVIEWER" --packets "reviews/$BATCH/packets.jsonl" --answers reviews/$BATCH/answers*.jsonl
       - name: Re-apply fixed rules to stored scores
         if: inputs.action == 'rescore'
         run: itn review rescore
