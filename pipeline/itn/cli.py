@@ -299,6 +299,8 @@ def cmd_analyze(args) -> None:
         return _analyze_citations(args)
     if args.overview:
         return _analyze_overview(args)
+    if args.explain:
+        return _analyze_explain(args)
     scope = {"ids": args.ids, "type": args.type, "years": args.years, "unscored": args.unscored,
              "unreviewed": args.unreviewed, "pilot": args.pilot, "sample": args.sample, "compare": args.compare, "profile": args.profile}
     print(f"Scope: {scope}  budget: ${args.budget:.2f}  max tier: {args.max_tier}  dry run: {args.dry_run}")
@@ -418,6 +420,57 @@ def _analyze_overview(args) -> None:
                         compare=args.compare, dispatched_by=os.environ.get("GITHUB_ACTOR"), scope=scope,
                         log=lambda m: print(m, flush=True), profile="economy")
     pipeline.write_overviews(ids)
+
+
+def _analyze_explain(args) -> None:
+    """The analysis section explaining each scored item's rating (see itn.analyze.explain).
+    The profile picks the writer: economy is Haiku, standard is Sonnet (capped by --max-tier)."""
+    from itn.analyze import explain as ex
+    scope = {"task": "explain", "ids": args.ids, "type": args.type, "years": args.years,
+             "missing": args.unscored, "pilot": args.pilot, "compare": args.compare, "profile": args.profile}
+    print(f"Scope: {scope}  budget: ${args.budget:.2f}  dry run: {args.dry_run}")
+    with db.connect() as conn:
+        missing, args.unscored = args.unscored, False
+        ids = _overview_scope(conn, args)          # the summaries' scope rules (pilot, ids, type, years)
+        args.unscored = missing
+        ids = ex.scope_ids(conn, ids=ids, missing=missing) if ids else []
+        if args.dry_run:
+            from itn.analyze.estimate import RANGE
+            from itn.analyze.rubric import load_rubric
+            run = load_rubric().get("run", {})
+            rows = []
+            for k in range(0, len(ids), 1000):
+                rows += ex.types_of(conn, ids[k:k + 1000])
+            flags = (bool(run.get("batch")) and len(rows) >= 100, bool(run.get("prompt_caching")))
+            lo, hi = RANGE
+            for tier in ("haiku", "sonnet"):
+                e = ex.estimate(rows, tier, *flags)
+                print(f"== Rating explanations on {tier.title()}: {e['items']:,} scored items (upper bound)")
+                for typ, t in sorted(e["by_type"].items()):
+                    print(f"  {typ:20} items {t['items']:>8,}   ${t['usd']:>8,.2f}")
+                print(f"  total ${e['usd']:,.2f}  (range ${e['usd'] * lo:,.2f} to ${e['usd'] * hi:,.2f})")
+            print("\nDry run: no model was called and nothing was spent.")
+            return
+    if not ids:
+        if args.unscored:
+            print("Nothing to explain: every scored item already has a current explanation.")
+            return
+        sys.exit("Nothing in scope (only scored items can be explained).")
+    if args.budget <= 0:
+        sys.exit("A paid run needs --budget greater than 0.")
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit("ANTHROPIC_API_KEY is not set. Paid runs only work in the `paid` environment.")
+    import anthropic
+
+    from itn.analyze.rubric import load_rubric
+    from itn.analyze.stages import Pipeline
+    from itn.storage import R2
+
+    print(f"Explaining the ratings of {len(ids)} items", flush=True)
+    pipeline = Pipeline(R2(), anthropic.Anthropic(), load_rubric(), args.budget, args.max_tier,
+                        compare=args.compare, dispatched_by=os.environ.get("GITHUB_ACTOR"), scope=scope,
+                        log=lambda m: print(m, flush=True), profile=args.profile)
+    pipeline.write_explanations(ids)
 
 
 def unscored_ids(conn) -> list[str]:
@@ -586,6 +639,9 @@ def main(argv=None) -> None:
                     help="judge how each citation is used (appropriate, stretch, improper) instead of scoring")
     an.add_argument("--overview", action="store_true",
                     help="write a short plain-language summary of each item (with --unscored: only items without one)")
+    an.add_argument("--explain", action="store_true",
+                    help="write the analysis section explaining each scored item's rating"
+                         " (with --unscored: only items without a current one)")
     an.add_argument("--unchecked", action="store_true",
                     help="--citations: only items with citations not judged yet")
     an.add_argument("--sample", type=int, default=0,

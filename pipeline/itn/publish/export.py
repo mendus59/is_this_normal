@@ -11,6 +11,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from bisect import bisect_right
 
+from itn.analyze.explain import current as explanations
 from itn.analyze.overview import current as briefs
 from itn.storage import R2
 
@@ -93,9 +94,23 @@ def build_catalog(conn) -> list[dict]:
 MAX_CITED_BY = 300
 
 
-def build_details(conn) -> dict[str, dict]:
+DIM_RATING = {4: "routine", 3: "ordinary", 2: "unusual", 1: "novel", 0: "unprecedented", -1: "insufficient"}
+
+
+def rating_detail(entry: dict, dims: dict | None) -> dict:
+    """What the reader shows about an item's rating: its band and percentile, and each
+    dimension's final rating with the analyst's reason."""
+    out = {"band": entry.get("band"), "percentile": entry.get("percentile")}
+    if dims:
+        out["dimensions"] = [{"name": name, "rating": DIM_RATING.get(d.get("final", d.get("rating")), "insufficient"),
+                              "reason": d.get("reason") or ""} for name, d in dims.items()]
+    return out
+
+
+def build_details(conn, catalog: list[dict] | None = None) -> dict[str, dict]:
     """One reader file per artifact that is in scope or cited by one: its opinions (with
-    the R2 key of each one's text), what it cites, and what cites it."""
+    the R2 key of each one's text), what it cites, what cites it, and for a scored item
+    its rating with the analysis that explains it. `catalog` gives each item's band."""
     arts = {}
     for (aid, typ, subtype, title, date, in_scope, summary, sources, text_key) in conn.execute(
             "SELECT id, type, subtype, title, effective_date, in_scope, official_summary, sources,"
@@ -114,6 +129,20 @@ def build_details(conn) -> dict[str, dict]:
         if aid in arts:
             arts[aid]["brief"] = text
     titles = dict(conn.execute("SELECT id, title FROM artifact").fetchall())
+    rated = {e["id"]: e for e in (catalog or []) if e.get("band")}
+    if rated:
+        # Only what the reader shows (no evidence lists): the free Neon plan meters transfer.
+        dims = dict(conn.execute(
+            "SELECT artifact_id, (SELECT jsonb_object_agg(k, jsonb_build_object('final', v->'final',"
+            " 'rating', v->'rating', 'reason', left(v->>'reason', 600))) FROM jsonb_each(dimensions) e(k, v))"
+            " FROM score WHERE current").fetchall())
+        for aid, entry in rated.items():
+            if aid in arts:
+                arts[aid]["rating"] = rating_detail(entry, dims.get(aid))
+        dates = dict(conn.execute("SELECT id, effective_date FROM artifact").fetchall())
+        for aid, ex in explanations(conn).items():
+            if aid in arts and aid in rated:
+                arts[aid]["rating"]["analysis"] = with_titles(ex, titles, dates)
     seen = set()
     for (from_comp, from_art, to, pin, raw, verdict, reason) in conn.execute(
             "SELECT c.from_component, f.artifact_id, c.to_artifact, c.pinpoint, c.raw_text, u.verdict, u.reason"
@@ -154,10 +183,18 @@ def changed_details(details: dict[str, dict], known: dict[str, str]) -> dict[str
     return out
 
 
-def write_details(conn, r2: R2) -> int:
+def with_titles(ex: dict, titles: dict, dates: dict) -> dict:
+    """An explanation's links, each with the linked item's title and date for the reader."""
+    def link(x):
+        d = dates.get(x["id"])
+        return {**x, "title": titles.get(x["id"]), "date": d.isoformat() if d else None}
+    return {**ex, "similar": [link(x) for x in ex["similar"]], "authorities": [link(x) for x in ex["authorities"]]}
+
+
+def write_details(conn, r2: R2, catalog: list[dict] | None = None) -> int:
     """Reader files live at stable keys. One index of their hashes means only changed
     files are uploaded, without a request per unchanged file."""
-    details = build_details(conn)
+    details = build_details(conn, catalog)
     known = r2.get_json(DETAIL_HASHES) or {}
     todo = list(changed_details(details, known).items())
     print(f"Reader files: {len(details)}, {len(todo)} changed", flush=True)
@@ -183,7 +220,7 @@ def run(conn, r2: R2 | None = None) -> str:
     version = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H%M%SZ")
     prefix = f"v/{version}"
     catalog = build_catalog(conn)
-    write_details(conn, r2)
+    write_details(conn, r2, catalog)
     r2.put_json(f"{prefix}/catalog.json", catalog)
     r2.put_json(
         "manifest.json",
