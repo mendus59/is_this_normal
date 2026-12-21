@@ -32,6 +32,7 @@ def test_stage_is_configured():
     assert "explanation" in llm.MAX_TOKENS and "explanation" in llm.EXPECTED_OUT
     assert prompts.system_prompt(r, "explanation") == ex.SYSTEM
     assert "Never mention later events" in ex.SYSTEM and "Never invent an id" in ex.SYSTEM
+    assert 'Never mention "the material"' in ex.SYSTEM
 
 
 def test_schema_requires_every_field():
@@ -52,7 +53,8 @@ def test_prompt_carries_rating_reasons_and_material():
 def test_clean_keeps_only_links_the_model_was_shown():
     out = {"situation": "new_situation", "why": "  A pandemic  emergency. ", "precedent": "",
            "similar": [{"id": "fr/2009-25612", "how": "Declared an emergency for H1N1."},
-                       {"id": "fr/2099-1", "how": "invented"}, {"id": "fr/2009-25612", "how": "dup"}],
+                       {"id": "fr/2099-1", "how": "invented"}, {"id": "fr/2009-25612", "how": "dup"},
+                       {"id": "usc/50/1621", "how": "a Code section is not a precedent"}],
            "authorities": [{"id": "usc/50/1621", "usual_use": "Sanctions emergencies."}],
            "comparable": "Earlier outbreaks were handled by health declarations."}
     e = ex.clean(out, {"fr/2009-25612", "usc/50/1621"})
