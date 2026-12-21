@@ -70,6 +70,15 @@ Rules:
   item was received, challenged, changed or overturned.
 - Link only items given in the material, by their exact id. Never invent an id. For history
   that is not in the material (an older event or law), describe it in words without an id.
+- "similar" lists only earlier rulings, laws or presidential documents that did the same kind
+  of thing. A law that is merely large, or shares only a broad subject, is not similar: leave
+  the list short or empty rather than pad it. Code sections and the cases or laws the item
+  relies on belong in "authorities", not "similar".
+- "authorities" says how each law or case is usually used, from its citation history, and how
+  this item's use compares. Do not claim a use is common or rare beyond what the history shows.
+- Write for the reader of the item's page. Never mention "the material", "the record", "the
+  analyst", "dimensions", "the rating's evidence" or how this explanation was made; say what
+  happened and why it is or is not normal. You may name the overall rating word once.
 - Plain words: explain or avoid legal terms. No case reporter citations or docket numbers in
   the text; refer to items by a short name.
 - Be even-handed across parties, presidents and courts. No loaded words for either side.
@@ -197,6 +206,8 @@ def clean(output: dict | None, allowed: set[str] | None = None) -> dict | None:
         seen, out = set(), []
         for x in o.get(key) or []:
             i = (x.get("id") or "").strip()
+            if key == "similar" and i.startswith("usc/"):   # a Code section is an authority, not a precedent
+                continue
             t = " ".join((x.get(field) or "").split())
             if i and t and ok(i) and i not in seen:
                 seen.add(i)
