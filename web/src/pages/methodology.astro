@@ -26,6 +26,16 @@ import Base from "../layouts/Base.astro";
     <li><b>A new kind of situation</b>: what was new about the circumstances (a pandemic, for example), how the most similar earlier circumstances were handled, and how the approach differed.</li>
   </ul>
   <p>Links go only to items in this collection that the model was shown. For older history outside the collection, such as earlier epidemics, the model may describe what it knows from before the item's date, without a link. The explanation describes the rating; it does not change it. When an item is scored again, its explanation is hidden until a new one is written.</p>
+  <h2 id="standing">Still in effect?</h2>
+  <p>Some items no longer apply because something later ended them. That is read from the later items themselves, by fixed rules with no AI model:</p>
+  <ul>
+    <li><b>Revoked or superseded</b>: the Federal Register's notes on an executive order ("Revoked by EO 14009") and later executive orders, proclamations and memoranda whose text says an earlier one "is hereby revoked" or "superseded". A later order can reinstate one, which clears the flag.</li>
+    <li><b>Overruled</b>: a later Supreme Court opinion of the Court that expressly overrules a ruling ("Harris is overruled").</li>
+    <li><b>Struck down</b>: a later Supreme Court opinion of the Court that holds a law, or part of one, unconstitutional or invalid, holds that a statute does not authorize an executive order, or affirms a judgment that blocked an order.</li>
+    <li><b>Repealed</b>: a later law that repeals an earlier one outright. Repeals of a single section are ordinary amendments and are not flagged.</li>
+    <li><b>Paused by a court</b>: a federal court opinion published on GovInfo that enjoins, vacates or keeps an injunction against a recent executive order or proclamation, with no later opinion staying or undoing it. GovInfo carries only the opinions courts send it, so a newer ruling may be missing.</li>
+  </ul>
+  <p>When only part of an item was ended (a section revoked, a provision struck down), it is marked "partly". Each item's page lists what ended it, with the passage that says so. This is later history: like the rest of the page's later history, it never affects the item's normalcy score.</p>
   <h2>Known limits</h2>
   <p>The AI models used for analysis were trained on text that includes later events. Inputs are restricted to material dated before each artifact, outputs that cite later material are rejected, and a separate check looks for reasoning that depends on hindsight, but this cannot be fully eliminated.</p>
   <p>A citation is flagged as incorrect only when two independent checks agree.</p>

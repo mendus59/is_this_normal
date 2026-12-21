@@ -283,15 +283,21 @@ def ruling_path(summary: str | None, text: str | None) -> str | None:
     return None
 
 
-def express_overrulings(text: str) -> list[str]:
-    """Sentences in which the opinion itself overrules, free of negation."""
+def express_overruling_spans(text: str) -> list[tuple[int, str]]:
+    """(offset in text, sentence) for each sentence in which the opinion itself overrules,
+    free of negation."""
     out = []
     for m in _OVERRULE.finditer(text or ""):
         sentence = " ".join(m.group(0).split())
         e = _EXPRESS.search(sentence)
         if e and not _NEGATED.search(sentence[:e.start()]) and not _NOT_PRECEDENT.search(sentence):
-            out.append(sentence)
-    return list(dict.fromkeys(out))
+            out.append((m.start(), sentence))
+    return out
+
+
+def express_overrulings(text: str) -> list[str]:
+    """Sentences in which the opinion itself overrules, free of negation."""
+    return list(dict.fromkeys(s for _, s in express_overruling_spans(text)))
 
 
 def statute_history(conn, item: Item, cited: list[str]) -> list[dict]:

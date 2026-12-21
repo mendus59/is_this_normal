@@ -28,6 +28,22 @@ export function citeKey(use) {
   return "none";
 }
 
+// Whether later items show an item is still in effect (from `itn standing`, no model).
+export const STANDINGS = [
+  { id: "in_effect", label: "In effect" },
+  { id: "ended", label: "No longer in effect" },
+  { id: "partly_ended", label: "Partly no longer in effect" },
+  { id: "paused", label: "Paused by a court" },
+];
+export const standKey = (a) => a.standing?.status ?? "in_effect";
+
+/** Short text for an item's flag: "Revoked 2021", "Overruled 2013". */
+export function standingText(s) {
+  if (!s) return "";
+  const year = s.date ? ` ${s.date.slice(0, 4)}` : "";
+  return `${s.label}${year}`;
+}
+
 // Administrations by inauguration date. Applied to every artifact by its date,
 // so for court cases it marks the period, not who decided it.
 export const ADMINS = [
@@ -70,6 +86,7 @@ export function prepare(raw) {
     admin: adminFor(a.date),
     bandKey: a.band ?? NOT_ANALYZED,
     citeKey: citeKey(a.citation_use),
+    standKey: standKey(a),
     _title: (a.title ?? "").toLowerCase(),
     _text: [a.title, a.brief, a.summary, a.id, humanize(a.subtype)].filter(Boolean).join(" \n ").toLowerCase(),
   }));
@@ -121,7 +138,7 @@ export function relevance(a, parsed) {
   return score;
 }
 
-export const DEFAULT_FILTERS = { q: "", type: "", sub: "", from: "", to: "", admin: "", band: "", cites: "", sort: "" };
+export const DEFAULT_FILTERS = { q: "", type: "", sub: "", from: "", to: "", admin: "", band: "", cites: "", stand: "", sort: "" };
 
 export function readFilters(search = location.search) {
   const p = new URLSearchParams(search);
@@ -147,6 +164,7 @@ export function applyFilters(catalog, f, parsed = parseQuery(f.q)) {
     (!f.sub || a.subtype === f.sub) &&
     (!f.admin || a.admin === f.admin) &&
     (!f.band || a.bandKey === f.band) &&
+    (!f.stand || a.standKey === f.stand) &&
     (!(f.from || f.to) || (a.year !== null && a.year >= from && a.year <= to)) &&
     matchesQuery(a, parsed));
 }
