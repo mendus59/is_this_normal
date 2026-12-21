@@ -20,7 +20,7 @@ import re
 from dataclasses import dataclass, field
 
 # Bump to rescan every stored text with the current rules.
-RULES_VERSION = "1"
+RULES_VERSION = "2"   # 2: section repeals of a law are no longer read as whole repeals
 
 MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
 
@@ -426,8 +426,14 @@ def law_repeals(text: str) -> list[Event]:
     """Earlier laws a law repeals outright ("The Example Act of 2004 (Public Law 108-1) is
     repealed"). Repeals of a section or title of a law are routine amendments, not flagged."""
     events, seen = [], set()
-    for m in _REPEAL.finditer(_clean(text)):
-        if _LAW_PART.search(m.group("lead")[-80:]) or _LAW_PART.search(m.group("mid")):
+    text = _clean(text)
+    for m in _REPEAL.finditer(text):
+        # What comes before "Public Law" in the same clause names what is repealed: "Sections
+        # 1672 and 1673 of the ... Act (Public Law 114-92) are repealed" is a section repeal.
+        # A clause that starts mid-citation ("(Public Law 112-141) is repealed" after a section
+        # reference cut off by a line break) is not read as a whole-law repeal either.
+        before = re.split(r"[.;]\s", text[max(0, m.start("congress") - 300): m.start("congress")])[-1]
+        if _LAW_PART.search(before) or _LAW_PART.search(m.group("mid")) or not re.search(r"\b(?:Act|Resolution)\b", before):
             continue
         target = ("pl", int(m.group("congress")), int(m.group("number")))
         if target not in seen:
@@ -490,7 +496,7 @@ def ruling_affirms_block(text: str) -> list[Event]:
 
 # --- Lower-court opinions: is the order blocked? ---------------------------------------------
 
-COURT_RULES_VERSION = "1"
+COURT_RULES_VERSION = "2"   # 2: section repeals of a law are no longer read as whole repeals
 _RELIEF = (r"(?:classwide\s+|class-wide\s+|nationwide\s+|universal\s+|renewed\s+|emergency\s+|second\s+|additional\s+)*"
            r"(?:temporary\s+restraining\s+orders?|TROs?|preliminary\s+injunct\w*|permanent\s+injunct\w*|injunctive\s+relief|"
            r"(?:a\s+)?stay\s+(?:under|pursuant\s+to)\s+[^.]{0,30}705|postponement|(?:§\s*)?705\s+(?:stay|relief)|"

@@ -103,7 +103,9 @@ def test_affirmed_block():
 
 def test_law_repeals_only_whole_laws():
     text = ("SEC. 3. REPEAL. The Example Act of 2004 (Public Law 108-12; 118 Stat. 4) is repealed. "
-            "Section 5 of Public Law 109-3 is repealed.")
+            "Section 5 of Public Law 109-3 is repealed. "
+            "--Sections 1672 and 1673 of the National Defense Authorization Act for Fiscal Year 2016 (Public Law "
+            "114-92; 129 Stat. 1130) are repealed. >> (Public Law 112-141; 126 Stat. 920) is repealed.")
     got = [e.target for e in st.law_repeals(text)]
     assert got == [("pl", 108, 12)]
 
