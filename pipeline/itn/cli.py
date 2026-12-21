@@ -18,7 +18,8 @@ ON_DEMAND = {"tidy-texts", "fix-pages"}
 
 def cmd_ingest(args) -> None:
     from itn.ingest import (
-        cap_scotus, cited_scotus, cited_usc, congress_laws, courtlistener_scotus, federal_register, fix_pages,
+        cap_scotus, cited_scotus, cited_usc, congress_laws, court_opinions, courtlistener_scotus, federal_register,
+        fix_pages,
         scotus_bound, scotus_repair, supremecourt_gov, tidy_texts,
     )
     from itn.extract import text_citations
@@ -44,6 +45,7 @@ def cmd_ingest(args) -> None:
         "cited-usc": lambda conn: cited_usc.run(
             conn, r2=r2, fetch_text=not args.no_text, max_minutes=args.scotus_minutes),
         "scotus-repair": lambda conn: scotus_repair.run(conn, r2=r2),
+        "court-opinions": lambda conn: court_opinions.run(conn, max_minutes=min(args.max_minutes, 30)),
         "tidy-texts": lambda conn: tidy_texts.run(conn, r2=r2, max_minutes=args.max_minutes),
         "fix-pages": lambda conn: fix_pages.run(conn, r2=r2, max_minutes=args.max_minutes, ids=args.ids),
         "scotus": lambda conn: courtlistener_scotus.run(
@@ -56,6 +58,17 @@ def cmd_ingest(args) -> None:
         with db.connect() as conn:
             n = runners[name](conn)
         print(f"{name}: {n} documents")
+
+
+def cmd_standing(args) -> None:
+    """Free: which items later items revoked, overruled, struck down or repealed, and which
+    a court has paused. No model."""
+    from itn import standing
+    from itn.storage import R2
+
+    with db.connect() as conn:
+        n = standing.run(conn, R2(), max_minutes=args.max_minutes)
+    print(f"Standing events: {n}")
 
 
 def cmd_publish(args) -> None:
@@ -597,7 +610,7 @@ def main(argv=None) -> None:
     sub.add_parser("migrate", help="apply database migrations").set_defaults(fn=cmd_migrate)
 
     ing = sub.add_parser("ingest", help="pull public records (free)")
-    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "tidy-texts", "fix-pages"])
+    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "tidy-texts", "fix-pages"])
     ing.add_argument("--since", type=int, help="Federal Register: first year to (re)ingest")
     ing.add_argument("--since-congress", type=int, help="Congress.gov: first Congress to (re)ingest")
     ing.add_argument("--since-term", type=int, help="supremecourt.gov: first October Term to (re)ingest")
@@ -612,6 +625,9 @@ def main(argv=None) -> None:
     ing.set_defaults(fn=cmd_ingest)
 
     sub.add_parser("publish", help="export static files to R2 (free)").set_defaults(fn=cmd_publish)
+    stg = sub.add_parser("standing", help="flag items later items ended or a court paused (free, no model)")
+    stg.add_argument("--max-minutes", type=float, default=40, help="stop reading texts after this long; the next run resumes")
+    stg.set_defaults(fn=cmd_standing)
     sub.add_parser("status", help="counts of loaded and missing records (free)").set_defaults(fn=cmd_status)
     sub.add_parser("score-routine", help="score unscored routine executive documents by rule (free, no model)"
                    ).set_defaults(fn=cmd_score_routine)

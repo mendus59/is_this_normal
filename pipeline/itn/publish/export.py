@@ -13,6 +13,7 @@ from bisect import bisect_right
 
 from itn.analyze.explain import current as explanations
 from itn.analyze.overview import current as briefs
+from itn import standing
 from itn.storage import R2
 
 BANDS = [(80, "routine"), (60, "ordinary"), (40, "unusual"), (20, "novel"), (0, "unprecedented")]
@@ -44,6 +45,18 @@ def percentiles(raw_scores: dict[str, float]) -> dict[str, float]:
     return {k: round(100 * (bisect_right(ordered, v) - 1) / (n - 1), 1) for k, v in raw_scores.items()}
 
 
+STANDING_COLS = ["artifact_id", "action", "partial", "by_id", "by_title", "by_date", "by_url", "quote", "rule"]
+
+
+def standing_events(conn) -> dict[str, list[dict]]:
+    """Each item's standing events (what later items did to it), from `itn standing`."""
+    out: dict[str, list[dict]] = {}
+    for row in conn.execute(f"SELECT {', '.join(STANDING_COLS)} FROM standing_event").fetchall():
+        e = dict(zip(STANDING_COLS, row))
+        out.setdefault(e["artifact_id"], []).append(e)
+    return out
+
+
 def build_catalog(conn) -> list[dict]:
     rows = conn.execute(
         """
@@ -72,6 +85,7 @@ def build_catalog(conn) -> list[dict]:
             " WHERE u.verdict IS NOT NULL GROUP BY 1, 2").fetchall():
         uses.setdefault(aid, {})[verdict] = n
     brief = briefs(conn)   # plain-language summaries (itn analyze --overview)
+    later = standing_events(conn)   # no longer in effect / paused, from later items
     catalog = []
     for (aid, typ, subtype, title, date, in_scope, contentious, summary, sources, _raw, conf) in rows:
         entry = {
@@ -87,6 +101,8 @@ def build_catalog(conn) -> list[dict]:
             entry["citation_use"] = uses[aid]
         if aid in brief:
             entry["brief"] = brief[aid]
+        if aid in later and (flag := standing.summarize(later[aid])):
+            entry["standing"] = flag
         catalog.append(entry)
     return catalog
 
@@ -128,6 +144,9 @@ def build_details(conn, catalog: list[dict] | None = None) -> dict[str, dict]:
     for aid, text in briefs(conn).items():
         if aid in arts:
             arts[aid]["brief"] = text
+    for aid, evs in standing_events(conn).items():
+        if aid in arts and (shown := standing.public_events(evs)):
+            arts[aid]["standing"] = {"flag": standing.summarize(evs), "events": shown}
     titles = dict(conn.execute("SELECT id, title FROM artifact").fetchall())
     rated = {e["id"]: e for e in (catalog or []) if e.get("band")}
     if rated:
