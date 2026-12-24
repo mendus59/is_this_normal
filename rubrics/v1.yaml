@@ -147,6 +147,7 @@ stages:
   citation_check: haiku
   citation_use: haiku
   overview: haiku            # public plain-language summary (itn analyze --overview)
+  explanation: sonnet        # analysis section explaining each rating (itn analyze --explain)
   authority_digest: sonnet
   type_assessment: sonnet
   verification: opus
@@ -163,6 +164,7 @@ economy:
     citation_check: haiku
     citation_use: haiku
     overview: haiku
+    explanation: haiku
     authority_digest: haiku
     type_assessment: haiku
     verification: haiku

@@ -33,5 +33,7 @@ jobs:
       - run: itn migrate
       - name: Score routine new entries by rule (free, no model)
         run: itn score-routine
+      - name: Flag items no longer in effect or paused by a court (free, no model)
+        run: itn standing --max-minutes 25
       - run: itn publish
       - run: itn status

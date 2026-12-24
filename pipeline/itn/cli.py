@@ -18,7 +18,8 @@ ON_DEMAND = {"tidy-texts", "fix-pages"}
 
 def cmd_ingest(args) -> None:
     from itn.ingest import (
-        cap_scotus, cited_scotus, cited_usc, congress_laws, courtlistener_scotus, federal_register, fix_pages,
+        cap_scotus, cited_scotus, cited_usc, congress_laws, court_opinions, courtlistener_scotus, federal_register,
+        fix_pages,
         scotus_bound, scotus_repair, supremecourt_gov, tidy_texts,
     )
     from itn.extract import text_citations
@@ -44,6 +45,7 @@ def cmd_ingest(args) -> None:
         "cited-usc": lambda conn: cited_usc.run(
             conn, r2=r2, fetch_text=not args.no_text, max_minutes=args.scotus_minutes),
         "scotus-repair": lambda conn: scotus_repair.run(conn, r2=r2),
+        "court-opinions": lambda conn: court_opinions.run(conn, max_minutes=min(args.max_minutes, 30)),
         "tidy-texts": lambda conn: tidy_texts.run(conn, r2=r2, max_minutes=args.max_minutes),
         "fix-pages": lambda conn: fix_pages.run(conn, r2=r2, max_minutes=args.max_minutes, ids=args.ids),
         "scotus": lambda conn: courtlistener_scotus.run(
@@ -56,6 +58,17 @@ def cmd_ingest(args) -> None:
         with db.connect() as conn:
             n = runners[name](conn)
         print(f"{name}: {n} documents")
+
+
+def cmd_standing(args) -> None:
+    """Free: which items later items revoked, overruled, struck down or repealed, and which
+    a court has paused. No model."""
+    from itn import standing
+    from itn.storage import R2
+
+    with db.connect() as conn:
+        n = standing.run(conn, R2(), max_minutes=args.max_minutes)
+    print(f"Standing events: {n}")
 
 
 def cmd_publish(args) -> None:
@@ -299,6 +312,8 @@ def cmd_analyze(args) -> None:
         return _analyze_citations(args)
     if args.overview:
         return _analyze_overview(args)
+    if args.explain:
+        return _analyze_explain(args)
     scope = {"ids": args.ids, "type": args.type, "years": args.years, "unscored": args.unscored,
              "unreviewed": args.unreviewed, "pilot": args.pilot, "sample": args.sample, "compare": args.compare, "profile": args.profile}
     print(f"Scope: {scope}  budget: ${args.budget:.2f}  max tier: {args.max_tier}  dry run: {args.dry_run}")
@@ -418,6 +433,57 @@ def _analyze_overview(args) -> None:
                         compare=args.compare, dispatched_by=os.environ.get("GITHUB_ACTOR"), scope=scope,
                         log=lambda m: print(m, flush=True), profile="economy")
     pipeline.write_overviews(ids)
+
+
+def _analyze_explain(args) -> None:
+    """The analysis section explaining each scored item's rating (see itn.analyze.explain).
+    The profile picks the writer: economy is Haiku, standard is Sonnet (capped by --max-tier)."""
+    from itn.analyze import explain as ex
+    scope = {"task": "explain", "ids": args.ids, "type": args.type, "years": args.years,
+             "missing": args.unscored, "pilot": args.pilot, "compare": args.compare, "profile": args.profile}
+    print(f"Scope: {scope}  budget: ${args.budget:.2f}  dry run: {args.dry_run}")
+    with db.connect() as conn:
+        missing, args.unscored = args.unscored, False
+        ids = _overview_scope(conn, args)          # the summaries' scope rules (pilot, ids, type, years)
+        args.unscored = missing
+        ids = ex.scope_ids(conn, ids=ids, missing=missing) if ids else []
+        if args.dry_run:
+            from itn.analyze.estimate import RANGE
+            from itn.analyze.rubric import load_rubric
+            run = load_rubric().get("run", {})
+            rows = []
+            for k in range(0, len(ids), 1000):
+                rows += ex.types_of(conn, ids[k:k + 1000])
+            flags = (bool(run.get("batch")) and len(rows) >= 100, bool(run.get("prompt_caching")))
+            lo, hi = RANGE
+            for tier in ("haiku", "sonnet"):
+                e = ex.estimate(rows, tier, *flags)
+                print(f"== Rating explanations on {tier.title()}: {e['items']:,} scored items (upper bound)")
+                for typ, t in sorted(e["by_type"].items()):
+                    print(f"  {typ:20} items {t['items']:>8,}   ${t['usd']:>8,.2f}")
+                print(f"  total ${e['usd']:,.2f}  (range ${e['usd'] * lo:,.2f} to ${e['usd'] * hi:,.2f})")
+            print("\nDry run: no model was called and nothing was spent.")
+            return
+    if not ids:
+        if args.unscored:
+            print("Nothing to explain: every scored item already has a current explanation.")
+            return
+        sys.exit("Nothing in scope (only scored items can be explained).")
+    if args.budget <= 0:
+        sys.exit("A paid run needs --budget greater than 0.")
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit("ANTHROPIC_API_KEY is not set. Paid runs only work in the `paid` environment.")
+    import anthropic
+
+    from itn.analyze.rubric import load_rubric
+    from itn.analyze.stages import Pipeline
+    from itn.storage import R2
+
+    print(f"Explaining the ratings of {len(ids)} items", flush=True)
+    pipeline = Pipeline(R2(), anthropic.Anthropic(), load_rubric(), args.budget, args.max_tier,
+                        compare=args.compare, dispatched_by=os.environ.get("GITHUB_ACTOR"), scope=scope,
+                        log=lambda m: print(m, flush=True), profile=args.profile)
+    pipeline.write_explanations(ids)
 
 
 def unscored_ids(conn) -> list[str]:
@@ -544,7 +610,7 @@ def main(argv=None) -> None:
     sub.add_parser("migrate", help="apply database migrations").set_defaults(fn=cmd_migrate)
 
     ing = sub.add_parser("ingest", help="pull public records (free)")
-    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "tidy-texts", "fix-pages"])
+    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "tidy-texts", "fix-pages"])
     ing.add_argument("--since", type=int, help="Federal Register: first year to (re)ingest")
     ing.add_argument("--since-congress", type=int, help="Congress.gov: first Congress to (re)ingest")
     ing.add_argument("--since-term", type=int, help="supremecourt.gov: first October Term to (re)ingest")
@@ -559,6 +625,9 @@ def main(argv=None) -> None:
     ing.set_defaults(fn=cmd_ingest)
 
     sub.add_parser("publish", help="export static files to R2 (free)").set_defaults(fn=cmd_publish)
+    stg = sub.add_parser("standing", help="flag items later items ended or a court paused (free, no model)")
+    stg.add_argument("--max-minutes", type=float, default=40, help="stop reading texts after this long; the next run resumes")
+    stg.set_defaults(fn=cmd_standing)
     sub.add_parser("status", help="counts of loaded and missing records (free)").set_defaults(fn=cmd_status)
     sub.add_parser("score-routine", help="score unscored routine executive documents by rule (free, no model)"
                    ).set_defaults(fn=cmd_score_routine)
@@ -586,6 +655,9 @@ def main(argv=None) -> None:
                     help="judge how each citation is used (appropriate, stretch, improper) instead of scoring")
     an.add_argument("--overview", action="store_true",
                     help="write a short plain-language summary of each item (with --unscored: only items without one)")
+    an.add_argument("--explain", action="store_true",
+                    help="write the analysis section explaining each scored item's rating"
+                         " (with --unscored: only items without a current one)")
     an.add_argument("--unchecked", action="store_true",
                     help="--citations: only items with citations not judged yet")
     an.add_argument("--sample", type=int, default=0,

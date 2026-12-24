@@ -1,5 +1,5 @@
 ---
-import { TYPES, ADMINS, BANDS, NOT_ANALYZED, CITE_USES, bandLabel } from "../lib/catalog.js";
+import { TYPES, ADMINS, BANDS, NOT_ANALYZED, CITE_USES, STANDINGS, bandLabel } from "../lib/catalog.js";
 interface Props { showSort?: boolean }
 const { showSort = false } = Astro.props;
 ---
@@ -35,6 +35,12 @@ const { showSort = false } = Astro.props;
       <option value={NOT_ANALYZED}>{bandLabel(NOT_ANALYZED)}</option>
     </select>
   </label>
+  <label>Still in effect?
+    <select id="f-stand">
+      <option value="">Any</option>
+      {STANDINGS.map((s) => <option value={s.id}>{s.label}</option>)}
+    </select>
+  </label>
   <fieldset class="cites">
     <legend>Citation use</legend>
     {CITE_USES.map((c) => <label class="box"><input type="checkbox" name="f-cites" value={c.id} checked /> {c.label}</label>)}
@@ -52,7 +58,7 @@ const { showSort = false } = Astro.props;
   )}
   <button id="f-reset" type="button" class="reset">Clear</button>
 </form>
-<p class="hint">Search covers titles, summaries, and IDs. Use quotes for a phrase, OR for alternatives, and a leading minus to exclude a word. Citation use sorts each item by the worst verdict among its checked citations.</p>
+<p class="hint">Search covers titles, summaries, and IDs. Use quotes for a phrase, OR for alternatives, and a leading minus to exclude a word. Citation use sorts each item by the worst verdict among its checked citations. "Still in effect?" reads later items: revocations, overrulings, rulings that struck something down, and repeals.</p>
 
 <style>
   .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 14px; margin: 24px 0 4px; }

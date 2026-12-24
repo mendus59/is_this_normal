@@ -10,6 +10,7 @@ export function bindFilters(catalog, onChange, { extra = () => ({}) } = {}) {
     to: document.getElementById("f-to"),
     admin: document.getElementById("f-admin"),
     band: document.getElementById("f-band"),
+    stand: document.getElementById("f-stand"),
     sort: document.getElementById("f-sort"),
   };
   // Citation-use checkboxes: all checked (the default) means no filter; the URL keeps
@@ -43,7 +44,7 @@ export function bindFilters(catalog, onChange, { extra = () => ({}) } = {}) {
   let t;
   el.q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(fire, 150); });
   el.type.addEventListener("change", () => { fillSubtypes(el, catalog, el.type.value); fire(); });
-  for (const k of ["sub", "from", "to", "admin", "band", "sort"]) el[k]?.addEventListener("change", fire);
+  for (const k of ["sub", "from", "to", "admin", "band", "stand", "sort"]) el[k]?.addEventListener("change", fire);
   for (const b of boxes) b.addEventListener("change", fire);
   document.getElementById("f-reset").addEventListener("click", () => {
     for (const input of Object.values(el)) if (input) input.value = "";
