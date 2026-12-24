@@ -9,11 +9,27 @@ import Base from "../layouts/Base.astro";
     <p id="d-scope" class="note" hidden>Cited by the corpus. It is here to be read, not scored.</p>
     <p id="d-usc" class="note" hidden>This is the latest annual edition of the U.S. Code. The text in force when a ruling or law cited it may have been different.</p>
     <p id="d-sources" class="sources"></p>
+    <section id="d-standing" class="standing" hidden>
+      <p class="stand-head"></p>
+      <ul class="stand-events"></ul>
+      <p class="stand-note">Read from later items, without AI: Federal Register notes and later presidential documents that revoke this one, later Supreme Court opinions that overrule or strike it down, later laws that repeal it, and federal court opinions on GovInfo that block it. Court opinions on GovInfo can lag, so a newer ruling may not be shown. <a id="s-link" href="#">How this is worked out</a></p>
+    </section>
     <section id="d-use" class="use-summary" hidden>
       <p><b>How its citations are used.</b> <span class="tally"></span></p>
       <p class="legend">Each checked citation is marked in the text: <span class="cu-badge v-appropriate">Appropriate</span> the cited authority supports it; <span class="cu-badge v-stretch">Stretch</span> not technically wrong, but beyond what the authority held; <span class="cu-badge v-improper">Improper</span> the authority does not say this (two independent checks agreed). Select a mark for the reason. <a id="m-link" href="#">How citations are checked</a></p>
     </section>
     <section id="d-brief" class="brief" hidden><h2>In brief</h2><p></p><p class="brief-note">A plain-language summary written by an AI model from this item's official summary and text. Read the text for the details.</p></section>
+    <section id="d-rating" class="rating" hidden>
+      <h2>Why it's rated <span class="band-name"></span></h2>
+      <p class="rating-line"><span class="band-chip"></span> <span class="situation"></span></p>
+      <p class="why"></p>
+      <div class="part precedent" hidden><h3>The precedent it follows</h3><p></p></div>
+      <div class="part comparable" hidden><h3>How similar situations were handled</h3><p></p></div>
+      <div class="part authorities" hidden><h3>How the laws and cases it relies on are usually used</h3><ul class="links"></ul></div>
+      <div class="part similar" hidden><h3>Similar earlier items</h3><ul class="links"></ul></div>
+      <details class="dims" hidden><summary>Rating on each dimension</summary><ul></ul></details>
+      <p class="rating-note">Written by an AI model from this item's rating and the earlier items it was compared with. It uses nothing dated after the item took effect. <a id="a-link" href="#">How ratings are explained</a></p>
+    </section>
     <section id="d-summary" hidden><h2>Official summary</h2><div class="summary"></div></section>
     <section id="d-opinions" hidden>
       <h2>Opinions</h2>
@@ -172,6 +188,8 @@ import Base from "../layouts/Base.astro";
 
   async function load() {
     $("m-link").href = `${base}/methodology/#citations`;
+    $("a-link").href = `${base}/methodology/#analysis`;
+    $("s-link").href = `${base}/methodology/#standing`;
     const id = new URLSearchParams(location.search).get("id");
     if (!id) { $("status").textContent = "No document chosen. Pick one from Browse."; return; }
     let doc;
@@ -196,7 +214,9 @@ import Base from "../layouts/Base.astro";
       a.href = s.url; a.textContent = s.label; a.rel = "noopener";
       return i ? [" · ", a] : [a];
     }));
+    if (doc.standing) showStanding(doc.standing);
     if (doc.brief) { $("d-brief").hidden = false; $("d-brief").querySelector("p").textContent = doc.brief; }
+    if (doc.rating) showRating(doc.rating);
     if (doc.summary) { $("d-summary").hidden = false; paragraphs($("d-summary").querySelector(".summary"), decodeEntities(doc.summary)); }
     if (doc.opinions.length) {
       $("d-opinions").hidden = false;
@@ -228,6 +248,96 @@ import Base from "../layouts/Base.astro";
     citeList($("d-cited-by"), doc.cited_by, (c) => ({ id: c.id, text: c.id }));
   }
   load();
+
+  const ACT = { revoked: "Revoked", superseded: "Superseded", reinstated: "Reinstated", overruled: "Overruled",
+    struck_down: "Struck down", repealed: "Repealed", blocked: "Blocked", unblocked: "Allowed to take effect again" };
+  const PART = { revoked: "Partly revoked", superseded: "Partly superseded", overruled: "Partly overruled",
+    struck_down: "Partly struck down", repealed: "Partly repealed" };
+
+  // What later items did to this one, oldest first, each linked to the item or court opinion.
+  function showStanding(st) {
+    const sec = $("d-standing");
+    sec.hidden = false;
+    const head = sec.querySelector(".stand-head");
+    head.className = `stand-head stand-${st.flag?.status ?? "in_effect"}`;
+    head.textContent = st.flag
+      ? ({ ended: "No longer in effect.", partly_ended: "Partly no longer in effect.", paused: "Paused by a court." })[st.flag.status]
+      : "Still in effect, as far as later items show.";
+    sec.querySelector(".stand-events").replaceChildren(...st.events.map((e) => {
+      const li = document.createElement("li");
+      li.append(`${(e.partial && PART[e.action]) || ACT[e.action] || e.action}${e.date ? " " + e.date : ""} by `);
+      const a = document.createElement("a");
+      a.textContent = e.by_title || e.by || "a court opinion";
+      a.href = e.by ? readerUrl(e.by) : e.url;
+      if (!e.by) a.rel = "noopener";
+      li.append(a);
+      if (e.quote) {
+        const q = document.createElement("q");
+        q.textContent = e.quote;
+        li.append(": ", q);
+      }
+      return li;
+    }));
+  }
+
+  const SITUATION = { precedented: "Follows earlier practice", new_use: "A new use of existing powers or precedent",
+    new_situation: "A new kind of situation" };
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+
+  // Each linked item opens in the reader; the model's note on it follows the title.
+  function linkItems(ul, items, note) {
+    ul.replaceChildren(...items.map((x) => {
+      const li = document.createElement("li");
+      const a = document.createElement("a");
+      a.href = readerUrl(x.id);
+      a.textContent = x.title || x.id;
+      li.append(a);
+      if (x.date) li.append(` (${x.date.slice(0, 4)})`);
+      li.append(`: ${note(x)}`);
+      return li;
+    }));
+  }
+
+  function showRating(r) {
+    if (!r.band) return;
+    const sec = $("d-rating");
+    sec.hidden = false;
+    sec.querySelector(".band-name").textContent = r.band;
+    const chip = sec.querySelector(".band-chip");
+    chip.className = `band-chip band-${r.band}`;
+    chip.textContent = `${cap(r.band)} · ${r.percentile}`;
+    chip.title = `More routine than ${Math.round(r.percentile)}% of scored items of this kind`;
+    const a = r.analysis;
+    sec.querySelector(".rating-note").hidden = !a;
+    if (a) {
+      sec.querySelector(".situation").textContent = SITUATION[a.situation] ?? "";
+      sec.querySelector(".why").textContent = a.why;
+      for (const key of ["precedent", "comparable"]) {
+        const part = sec.querySelector(`.${key}`);
+        part.hidden = !a[key];
+        part.querySelector("p").textContent = a[key] ?? "";
+      }
+      for (const [key, note] of [["authorities", (x) => x.usual_use], ["similar", (x) => x.how]]) {
+        const part = sec.querySelector(`.${key}`);
+        part.hidden = !a[key]?.length;
+        if (a[key]?.length) linkItems(part.querySelector("ul"), a[key], note);
+      }
+    } else {
+      sec.querySelector("h2").textContent = `Rated ${r.band}`;
+      sec.querySelector(".why").textContent = "A written analysis of this rating isn't available yet. The rating on each dimension is below.";
+    }
+    const dims = r.dimensions ?? [];
+    const det = sec.querySelector(".dims");
+    det.hidden = !dims.length;
+    det.open = !a;
+    det.querySelector("ul").replaceChildren(...dims.map((d) => {
+      const li = document.createElement("li");
+      const b = document.createElement("b");
+      b.textContent = `${cap(d.name.replace(/_/g, " "))}: ${d.rating === "insufficient" ? "not enough material" : d.rating}.`;
+      li.append(b, d.reason ? ` ${d.reason}` : "");
+      return li;
+    }));
+  }
 </script>
 
 <style>
@@ -256,8 +366,34 @@ import Base from "../layouts/Base.astro";
   .cites { padding-left: 20px; font-size: 14px; }
   .cites :global(li) { margin-bottom: 4px; overflow-wrap: anywhere; }
   .count { color: var(--ink-soft); font-size: .7em; }
+  .rating { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 18px 10px; margin: 12px 0; }
+  .rating h2 { margin-bottom: 4px; }
+  .rating h3 { font-size: 15px; margin: 14px 0 4px; }
+  .rating p, .rating li { max-width: 72ch; line-height: 1.55; }
+  .rating .why { font-size: 17px; margin: 6px 0; }
+  .rating-line { margin: 0; font-size: 14px; color: var(--ink-soft); }
+  .band-chip { font-family: var(--font-mono); font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--accent-wash); color: var(--ink-soft); margin-right: 6px; }
+  .band-chip.band-routine, .band-chip.band-ordinary { color: var(--ok); }
+  .band-chip.band-novel { color: var(--warn); }
+  .band-chip.band-unprecedented { color: var(--bad); }
+  .rating .links { padding-left: 20px; font-size: 15px; }
+  .rating .links :global(li) { margin-bottom: 6px; }
+  .rating .dims { margin: 12px 0 4px; font-size: 14px; }
+  .rating .dims summary { cursor: pointer; color: var(--ink-soft); }
+  .rating .dims ul { padding-left: 20px; }
+  .rating .dims :global(li) { margin-bottom: 6px; }
+  .rating-note { font-size: 13px; color: var(--ink-soft); }
   .brief p { font-size: 17px; line-height: 1.55; margin: 4px 0; }
   .brief .brief-note { font-size: 13px; color: var(--ink-soft); }
+  .standing { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 14px; margin: 12px 0; font-size: 14px; }
+  .standing p { margin: 4px 0; }
+  .stand-head { font-weight: 600; font-size: 16px; }
+  .stand-head.stand-ended { color: var(--bad); }
+  .stand-head.stand-paused { color: var(--warn); }
+  .stand-events { padding-left: 20px; margin: 6px 0; }
+  .stand-events :global(li) { margin-bottom: 6px; line-height: 1.5; max-width: 80ch; }
+  .stand-events :global(q) { color: var(--ink-soft); }
+  .stand-note { color: var(--ink-soft); font-size: 13px; }
   .use-summary { background: var(--sheet); border: 1px solid var(--rule); border-radius: 6px; padding: 8px 14px; margin: 12px 0; font-size: 14px; }
   .use-summary p { margin: 4px 0; }
   .legend { color: var(--ink-soft); }

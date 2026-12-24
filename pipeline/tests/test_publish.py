@@ -63,6 +63,9 @@ def test_build_details_links_opinions_and_citations():
             if "FROM component" in sql:
                 return Cur([("scotus/576-us-644#0-majority", "scotus/576-us-644", "majority", "Kennedy",
                              [], "text/scotus/576-us-644/0-majority.txt")])
+            if "FROM standing_event" in sql:
+                return Cur([("scotus/381-us-479", "overruled", True, "scotus/576-us-644", "Obergefell v. Hodges",
+                             date(2015, 6, 26), None, "Griswold is overruled in part.", "overruling")])
             if "SELECT id, title FROM artifact" in sql:
                 return Cur([("scotus/576-us-644", "Obergefell v. Hodges"),
                             ("scotus/381-us-479", "Griswold v. Connecticut")])
@@ -82,6 +85,10 @@ def test_build_details_links_opinions_and_citations():
     assert o["citation_use"] == {"stretch": 1}
     assert o["brief"].startswith("The Court held") and "brief" not in d["scotus/381-us-479"]
     assert d["scotus/381-us-479"]["cited_by"] == [{"id": "scotus/576-us-644", "title": "Obergefell v. Hodges"}]
+    # A made-up event, to check the reader file carries what later items did to an item.
+    st = d["scotus/381-us-479"]["standing"]
+    assert st["flag"]["label"] == "Partly overruled" and st["events"][0]["by"] == "scotus/576-us-644"
+    assert "standing" not in o
 
 
 def test_changed_details_skips_known_hashes():
@@ -109,6 +116,8 @@ def test_catalog_marks_items_the_model_could_not_rate():
                 return NS(fetchall=lambda: [row("fr/a", 0.7), row("fr/b", 0.3), row("fr/thin", None), row("fr/new", None)])
             if "FROM citation_use" in sql:
                 return NS(fetchall=lambda: [("fr/a", "appropriate", 4), ("fr/a", "improper", 1)])
+            if "FROM standing_event" in sql:
+                return NS(fetchall=lambda: [("fr/b", "revoked", False, "fr/a", "T", dt.date(2010, 1, 1), None, "", "notes")])
             if "DISTINCT ON (subject_id)" in sql:
                 return NS(fetchall=lambda: [("fr/a", {"summary": " Directs  agencies. "}), ("fr/b", {"summary": ""})])
             assert "FROM analysis" in sql and params[0] == ["fr/new", "fr/thin"]
@@ -123,3 +132,5 @@ def test_catalog_marks_items_the_model_could_not_rate():
     assert "analysis" not in cat["fr/new"]
     assert cat["fr/a"]["citation_use"] == {"appropriate": 4, "improper": 1} and "citation_use" not in cat["fr/b"]
     assert cat["fr/a"]["brief"] == "Directs agencies." and "brief" not in cat["fr/b"]
+    assert cat["fr/b"]["standing"]["label"] == "Revoked" and cat["fr/b"]["standing"]["date"] == "2010-01-01"
+    assert "standing" not in cat["fr/a"]

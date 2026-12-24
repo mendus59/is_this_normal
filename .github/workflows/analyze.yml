@@ -11,9 +11,9 @@ on:
   workflow_dispatch:
     inputs:
       task:
-        description: "score items, check how each citation is used (appropriate, stretch, improper), or write plain-language summaries"
+        description: "score items, check how each citation is used (appropriate, stretch, improper), write plain-language summaries, or explain each rating (economy profile: Haiku, standard: Sonnet)"
         type: choice
-        options: [score, citations, summaries]
+        options: [score, citations, summaries, explanations]
         default: score
       ids:
         description: "Artifact IDs, space separated (e.g. eo/14028 pl/117-169)"
@@ -26,7 +26,7 @@ on:
         description: "Year range, e.g. 2001-2004"
         required: false
       unscored:
-        description: "Only artifacts without a current score (citations: only items with unchecked citations; summaries: only items without one)"
+        description: "Only artifacts without a current score (citations: only items with unchecked citations; summaries and explanations: only items without a current one)"
         type: boolean
         default: true
       unreviewed:
@@ -103,6 +103,7 @@ jobs:
           citations=false
           [ "${{ inputs.task }}" = "citations" ] && citations=true && args+=(--citations)
           [ "${{ inputs.task }}" = "summaries" ] && args+=(--overview)
+          [ "${{ inputs.task }}" = "explanations" ] && args+=(--explain)
           [ -n "$IDS" ] && args+=(--ids $IDS)
           [ -n "$TYPE" ] && args+=(--type "$TYPE")
           [ -n "$YEARS" ] && args+=(--years "$YEARS")

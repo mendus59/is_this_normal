@@ -10,6 +10,7 @@ import time
 from collections.abc import Iterator
 
 import httpx
+from psycopg.types.json import Jsonb
 
 from itn import db, http, ids, pagecheck
 from itn.config import SCOPE_START
@@ -20,7 +21,7 @@ SOURCE = "federal_register"
 FIELDS = [
     "document_number", "title", "type", "subtype", "executive_order_number",
     "signing_date", "publication_date", "html_url", "pdf_url", "raw_text_url", "abstract",
-    "citation", "president", "disposition_notes",
+    "citation", "president", "disposition_notes", "proclamation_number",
 ]
 
 
@@ -122,9 +123,50 @@ def to_artifact(doc: dict) -> dict:
             "executive_order_number": eo_number,
             "president": president.get("name") if isinstance(president, dict) else president,
             "disposition_notes": doc.get("disposition_notes"),
+            "proclamation_number": doc.get("proclamation_number"),
             "raw_text_url": doc.get("raw_text_url"),
         },
     }
+
+
+NOTE_FIELDS = ["document_number", "disposition_notes", "proclamation_number"]
+
+
+def refresh_notes(conn, client: httpx.Client) -> int:
+    """Bring every document's disposition notes ("Revoked by: EO 14009") and proclamation
+    number up to date. The notes of an old order change when a later one revokes it, but the
+    daily run only re-reads the current year. One request per year, no text downloads."""
+    rows = conn.execute("SELECT id, metadata->>'fr_document_number', metadata->>'disposition_notes',"
+                        " metadata->>'proclamation_number' FROM artifact WHERE type = 'executive_document'").fetchall()
+    conn.commit()
+    by_number = {num: (aid, notes, proc) for aid, num, notes, proc in rows if num}
+    changed = 0
+    for year in range(int(SCOPE_START[:4]), dt.date.today().year + 1):
+        params: list[tuple[str, str | int]] = [
+            ("per_page", 1000), ("conditions[type][]", "PRESDOCU"),
+            ("conditions[signing_date][gte]", f"{year}-01-01"), ("conditions[signing_date][lte]", f"{year}-12-31"),
+        ] + [("fields[]", f) for f in NOTE_FIELDS]
+        url: str | None = API
+        while url:
+            resp = get(client, url, params=params if url == API else None)
+            if resp.is_error:
+                print(f"Federal Register notes for {year}: {resp.status_code}; skipped", flush=True)
+                break
+            page = resp.json()
+            for doc in page.get("results", []):
+                have = by_number.get(doc.get("document_number"))
+                if not have:
+                    continue
+                aid, notes, proc = have
+                new_notes, new_proc = doc.get("disposition_notes"), doc.get("proclamation_number")
+                if (new_notes or None) != (notes or None) or (str(new_proc) if new_proc else None) != proc:
+                    conn.execute("UPDATE artifact SET metadata = metadata || %s, updated_at = now() WHERE id = %s",
+                                 (Jsonb({"disposition_notes": new_notes, "proclamation_number": new_proc}), aid))
+                    changed += 1
+            url = page.get("next_page_url")
+        conn.commit()
+    print(f"Federal Register notes refreshed: {changed} documents changed", flush=True)
+    return changed
 
 
 def run(conn, r2=None, since_year: int | None = None, fetch_text: bool = True) -> int:
@@ -167,4 +209,5 @@ def run(conn, r2=None, since_year: int | None = None, fetch_text: bool = True) -
             db.set_cursor(conn, SOURCE, {"next_year": min(year + 1, this_year)})
             conn.commit()
             print(f"{year}: done ({count} documents so far)", flush=True)
+        refresh_notes(conn, client)
     return count

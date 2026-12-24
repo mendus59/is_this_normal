@@ -246,6 +246,11 @@ class Pipeline:
         from itn.analyze import overview
         self._run_task(lambda: overview.run(self, ids))
 
+    def write_explanations(self, ids: list[str]) -> None:
+        """The analysis section explaining each item's rating (see itn.analyze.explain)."""
+        from itn.analyze import explain
+        self._run_task(lambda: explain.run(self, ids))
+
     def _run_task(self, fn) -> None:
         status = "done"
         try:

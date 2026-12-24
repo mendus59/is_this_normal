@@ -7,11 +7,11 @@
 Is a Supreme Court ruling, executive action or contentious law "normal"?
 
 - Measures each ruling, executive action and contentious law since 2000 against the precedent, statute text and public data that existed when it happened.
-- Gives each item a short plain-language summary of what it does or decides.
-- Free daily ingestion of public records (Federal Register, Congress, Supreme Court opinions) into a citation graph.
-- New entries are scored automatically each day against versioned rubrics, within a small daily budget.
+- Gives each item a plain-language summary and its full text as clean paragraphs, laid out by section.
+- Explains each rating, linking the closest earlier items or showing how similar situations were handled before.
+- Ingests public records daily (Federal Register, Congress, Supreme Court) and scores new entries within a small budget.
+- Flags items no longer in effect (revoked, overruled, struck down or repealed), read from the records that came after.
 - Marks each checked citation as appropriate, a stretch, or improper, with the reason, and flags and filters items that cite improperly.
-- Shows each item's full text as clean paragraphs, with laws and orders laid out by section and subsection.
 <!-- site-summary:end -->
 
 <!-- site-screenshot: docs/screenshot.jpg -->
