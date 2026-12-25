@@ -19,8 +19,9 @@ evidence:
   min_per_rating: 1                # artifact ids from the corpus, dated on or before as_of
   missing: insufficient            # recorded as insufficient; lowers confidence, no guess
 
-# Percentiles are ranked within each type, not across all types.
+# Percentiles are ranked within each type, not across all types. They are shown as a rank only.
 percentile_pool: within_type
+# An item's band comes from its own combined score (0-100), not from its percentile.
 bands: {routine: 80, ordinary: 60, unusual: 40, novel: 20, unprecedented: 0}
 
 # Same actor: a court (same membership), a president, or a Congress cannot make its

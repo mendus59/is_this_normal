@@ -305,7 +305,7 @@ import Base from "../layouts/Base.astro";
     sec.querySelector(".band-name").textContent = r.band;
     const chip = sec.querySelector(".band-chip");
     chip.className = `band-chip band-${r.band}`;
-    chip.textContent = `${cap(r.band)} · ${r.percentile}`;
+    chip.textContent = `${cap(r.band)} · rank ${Math.round(r.percentile)}`;
     chip.title = `More routine than ${Math.round(r.percentile)}% of scored items of this kind`;
     const a = r.analysis;
     sec.querySelector(".rating-note").hidden = !a;
