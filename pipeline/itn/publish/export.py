@@ -19,8 +19,11 @@ from itn.storage import R2
 BANDS = [(80, "routine"), (60, "ordinary"), (40, "unusual"), (20, "novel"), (0, "unprecedented")]
 
 
-def band(percentile: float) -> str:
-    return next(name for floor, name in BANDS if percentile >= floor)
+def band(raw: float) -> str:
+    """An item's label, from its own raw score (0-1), never from its rank: most items of a
+    type are routine, so a rank would call the least routine of ordinary items unprecedented."""
+    points = round(raw * 100, 3)   # stored as float4, so 0.8 can come back a hair low
+    return next(name for floor, name in BANDS if points >= floor)
 
 
 def percentiles_by_type(raw_scores: dict[str, float], types: dict[str, str]) -> dict[str, float]:
@@ -87,14 +90,14 @@ def build_catalog(conn) -> list[dict]:
     brief = briefs(conn)   # plain-language summaries (itn analyze --overview)
     later = standing_events(conn)   # no longer in effect / paused, from later items
     catalog = []
-    for (aid, typ, subtype, title, date, in_scope, contentious, summary, sources, _raw, conf) in rows:
+    for (aid, typ, subtype, title, date, in_scope, contentious, summary, sources, raw_score, conf) in rows:
         entry = {
             "id": aid, "type": typ, "subtype": subtype, "title": title,
             "date": date.isoformat() if date else None,
             "summary": summary, "sources": sources,
         }
         if aid in pct:
-            entry.update(percentile=pct[aid], band=band(pct[aid]), confidence=conf)
+            entry.update(percentile=pct[aid], band=band(raw_score), confidence=conf)
         elif aid in insufficient:
             entry["analysis"] = "insufficient"
         if aid in uses:
