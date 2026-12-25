@@ -1,8 +1,8 @@
 """Session review: a stronger model re-rates selected items outside the paid pipeline.
 
-`export` (free) writes review packets: for each selected item, the exact material the
-economy assessment saw (built by the data layer, so nothing after its as-of date), the
-current economy rating as the first analyst, and the answer schema. A reviewer working in
+`export` (free) writes review packets: for each selected item, the material the economy
+assessment sees (built by the data layer, so nothing after its as-of date) but with far
+more of a long text, the latest economy rating as the first analyst, and the answer schema. A reviewer working in
 a Claude session answers each packet with JSON in that schema. `import` (free) checks
 each answer against its packet and writes it as the item's current score. Neither step
 calls a model API or needs ANTHROPIC_API_KEY.
@@ -21,6 +21,9 @@ from itn.analyze.stages import Pipeline, _hash, apply_rules, cap_of, combine, me
 
 REVIEW_SUFFIX = "-review"
 CHUNK = 25
+# The paid economy pass reads the first `item_chars` (24,000) characters of an item, which
+# cuts long opinions off before their analysis. Reviews cost no API money, so they read more.
+REVIEW_ITEM_CHARS = 200_000
 
 
 def select(conn, max_raw: float, min_confidence: float, types: list[str] | None, limit: int,
@@ -75,20 +78,31 @@ def _first(dims: dict) -> dict:
                            for k, d in dims.items()}}
 
 
-def export(r2, rubric: dict, ids: list[str], out: Path, log=print) -> int:
+def _first_scores(conn, ids: list[str]) -> dict[str, tuple]:
+    """Each item's latest score that did not come from a review, so that a second review is
+    shown the first analyst's ratings and not the earlier reviewer's."""
+    return {r[0]: (r[1], r[2], r[3]) for r in conn.execute(
+        "SELECT DISTINCT ON (s.artifact_id) s.artifact_id, s.dimensions, s.raw, s.confidence"
+        " FROM score s JOIN analysis an ON an.id = s.analysis_id"
+        " WHERE s.artifact_id = ANY(%s) AND an.rubric_version NOT LIKE %s"
+        " ORDER BY s.artifact_id, an.id DESC", (ids, f"%{REVIEW_SUFFIX}")).fetchall()}
+
+
+def export(r2, rubric: dict, ids: list[str], out: Path, log=print, item_chars: int = REVIEW_ITEM_CHARS) -> int:
     pipe = Pipeline(r2, None, rubric, 0, "haiku", profile="economy", record_run=False)
+    # The official summary keeps its share of the material.
+    share = pipe.economy["official_summary_chars"] / pipe.economy["item_chars"]
+    pipe.economy = {**pipe.economy, "item_chars": item_chars, "official_summary_chars": int(item_chars * share)}
     system = prompts.system_prompt(rubric, "verification")
     n = 0
     with out.open("w") as f:
         for start in range(0, len(ids), CHUNK):
             with db.connect() as c:
                 items = data.load_items(c, ids[start:start + CHUNK])
-                current = {r[0]: (r[1], r[2], r[3]) for r in c.execute(
-                    "SELECT artifact_id, dimensions, raw, confidence FROM score WHERE current AND artifact_id = ANY(%s)",
-                    ([i.id for i in items],)).fetchall()}
+                first = _first_scores(c, [i.id for i in items])
             inp = pipe.economy_inputs(items)
             for i in items:
-                dims, raw, conf = current.get(i.id, ({}, None, None))
+                dims, raw, conf = first.get(i.id, ({}, None, None))
                 user, schema = prompts.verification(rubric, i, inp["users"][i.id], _first(dims))
                 f.write(json.dumps({
                     "id": i.id, "type": i.type, "as_of": i.as_of.isoformat(), "title": i.title,

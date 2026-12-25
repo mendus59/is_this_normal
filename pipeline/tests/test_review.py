@@ -176,3 +176,34 @@ def test_agreement_tally_counts_before_and_after():
     lines = review.tally_agreement(rows)
     assert lines[0] == "  scotus_case reach: before 0/1 exact, 1 within one, mean -1.00; after 1/2 exact, 1 within one, mean -1.00"
     assert lines[-1] == "  all after: 1/2 exact, 1 within one"
+
+
+def test_export_reads_more_of_a_long_text_than_the_paid_pass(tmp_path, monkeypatch):
+    seen = {}
+
+    def inputs(self, items):
+        seen.update(self.economy)
+        return {"users": {ITEM.id: "u"}, "allowed": {ITEM.id: {ITEM.id}}, "facts": {ITEM.id: {}}}
+
+    monkeypatch.setattr(review.db, "connect", lambda: contextlib.nullcontext(Conn()))
+    monkeypatch.setattr(data, "load_items", lambda c, ids: [ITEM])
+    monkeypatch.setattr(stages.Pipeline, "economy_inputs", inputs)
+    out = tmp_path / "p.jsonl"
+    assert review.export(None, RUBRIC, [ITEM.id], out, log=lambda m: None) == 1
+    paid = stages.Pipeline(None, None, RUBRIC, 0, "haiku", profile="economy", record_run=False).economy
+    assert seen["item_chars"] == review.REVIEW_ITEM_CHARS > paid["item_chars"] == 24000
+    assert seen["official_summary_chars"] == 100_000
+    assert json.loads(out.read_text())["id"] == ITEM.id
+
+
+def test_first_scores_skip_earlier_reviews():
+    calls = []
+
+    class C:
+        def execute(self, q, p):
+            calls.append((q, p))
+            return NS(fetchall=lambda: [("eo/1", {"scope": {}}, 0.5, 0.9)])
+
+    assert review._first_scores(C(), ["eo/1"]) == {"eo/1": ({"scope": {}}, 0.5, 0.9)}
+    q, p = calls[0]
+    assert "NOT LIKE" in q and p == (["eo/1"], "%-review")
