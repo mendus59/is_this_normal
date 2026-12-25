@@ -590,7 +590,8 @@ def cmd_review(args) -> None:
         print(f"Exporting {len(ids)} review packets", flush=True)
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
-        review.export(R2(), rubric, ids, out, log=lambda m: print(m, flush=True))
+        review.export(R2(), rubric, ids, out, log=lambda m: print(m, flush=True),
+                      item_chars=args.item_chars or review.REVIEW_ITEM_CHARS)
     elif args.action == "rescore":
         from itn.storage import R2
         review.rescore_rules(R2(), rubric, log=lambda m: print(m, flush=True), dry_run=args.dry_run)
@@ -678,6 +679,8 @@ def main(argv=None) -> None:
     rv.add_argument("--sample", type=int, default=0,
                     help="export: a random spot check instead, this many items per type, any score")
     rv.add_argument("--seed", default="1", help="export: seed of the random spot check")
+    rv.add_argument("--item-chars", type=int, default=0,
+                    help="export: most characters of each item's own text (default: review.REVIEW_ITEM_CHARS)")
     rv.add_argument("--out", default="review-packets.jsonl")
     rv.add_argument("--packets", nargs="*", default=[], help="import: packet files")
     rv.add_argument("--answers", nargs="*", default=[], help="import: answer files")
