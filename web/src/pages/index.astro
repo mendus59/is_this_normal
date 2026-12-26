@@ -60,9 +60,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
     title.href = `${trendBase.replace(/trends\/$/, "")}read/?id=${encodeURIComponent(a.id)}`;
     const band = document.createElement("span");
     band.className = `band band-${a.bandKey}`;
-    band.textContent = a.band ? `${bandLabel(a.band)} · rank ${Math.round(a.percentile)}`
+    band.textContent = a.band ? `${bandLabel(a.band)} · ${a.percentile}`
       : a.analysis === "insufficient" ? "too little material to rate" : "not yet analyzed";
-    if (a.band) band.title = `More routine than ${Math.round(a.percentile)}% of scored items of this kind`;
     li.append(meta, title);
     if (a.brief) {
       const brief = document.createElement("p");

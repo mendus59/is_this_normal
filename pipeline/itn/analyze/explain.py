@@ -263,12 +263,13 @@ def current(conn, ids: list[str] | None = None) -> dict[str, dict]:
 
 
 def bands(conn) -> dict[str, str]:
-    """The band each scored item shows on the site."""
-    from itn.publish.export import band
-    rows = conn.execute("SELECT a.id, s.raw FROM artifact a JOIN score s ON s.artifact_id = a.id"
+    """The band each scored item shows on the site (percentile within its type)."""
+    from itn.publish.export import band, percentiles_by_type
+    rows = conn.execute("SELECT a.id, a.type, s.raw FROM artifact a JOIN score s ON s.artifact_id = a.id"
                         " AND s.current WHERE a.in_scope").fetchall()
     conn.commit()
-    return {aid: band(raw) for aid, raw in rows}
+    pct = percentiles_by_type({r[0]: r[2] for r in rows}, {r[0]: r[1] for r in rows})
+    return {aid: band(p) for aid, p in pct.items()}
 
 
 def score_dims(conn, ids: list[str]) -> dict[str, dict]:
