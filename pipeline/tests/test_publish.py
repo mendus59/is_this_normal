@@ -12,11 +12,11 @@ def test_single_score_is_midpoint():
 
 
 def test_bands():
-    assert band(1.0) == band(0.8) == band(0.7999999523) == "routine"
-    assert band(0.75) == band(0.6) == "ordinary"
-    assert band(0.5) == "unusual"
-    assert band(0.25) == band(0.2) == "novel"
-    assert band(0.0) == "unprecedented"
+    assert band(95) == "routine"
+    assert band(60) == "ordinary"
+    assert band(45) == "unusual"
+    assert band(20) == "novel"
+    assert band(3) == "unprecedented"
 
 
 def test_ids():
