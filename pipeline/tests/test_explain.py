@@ -161,3 +161,37 @@ def test_reader_file_carries_rating_and_analysis():
     assert r["analysis"]["similar"] == [{"id": "fr/2009-25612", "how": "H1N1.", "title": "H1N1 emergency",
                                          "date": "2009-10-28"}]
     assert "rating" not in build_details(Conn())["fr/2020-05794"]
+
+
+def test_session_answers_round_trip(tmp_path, monkeypatch):
+    import contextlib
+    import json
+    from types import SimpleNamespace as NS
+
+    wrote = []
+
+    class Conn:
+        def cursor(self):
+            return contextlib.nullcontext(NS(executemany=lambda sql, rows: wrote.extend(rows)))
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(ex.db, "connect", lambda: contextlib.nullcontext(Conn()))
+    item = NS(id="fr/2020-1", type="executive_document", subtype=None, title="T", as_of=dt.date(2020, 1, 1),
+              effective_date=dt.date(2020, 1, 2), actor="x", summary="s")
+    got = {item.id: {"related": [], "history": [], "allowed": {"eo/1"}, "dims": DIMS}}
+    monkeypatch.setattr(ex, "materials", lambda r2, ids, log: ([item], got, {item.id: "ordinary"}, {}))
+    monkeypatch.setattr(ex, "bands", lambda c: {item.id: "ordinary"})
+    packets, answers = tmp_path / "p.jsonl", tmp_path / "a.jsonl"
+    assert ex.export_packets(None, [item.id], packets) == 1
+    pk = json.loads(packets.read_text())
+    assert "Overall rating: ordinary." in pk["prompt"]
+    good = {"id": item.id, "prompt_hash": pk["prompt_hash"], "situation": "precedented", "why": "Usual.",
+            "similar": [{"id": "eo/1", "how": "Same."}, {"id": "eo/2", "how": "Not shown."}]}
+    answers.write_text(json.dumps(good) + "\n" + json.dumps({**good, "prompt_hash": "x"}) + "\n")
+    assert ex.import_answers("v1", [packets], [answers], "session") == 1
+    assert wrote[0][-1].obj["similar"] == [{"id": "eo/1", "how": "Same."}]
+    assert not wrote[0][4].endswith("-compare")
+    monkeypatch.setattr(ex, "bands", lambda c: {item.id: "novel"})
+    assert ex.import_answers("v1", [packets], [answers], "session") == 0

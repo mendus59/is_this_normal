@@ -567,14 +567,27 @@ def cmd_calibration(args) -> None:
 
 def cmd_review(args) -> None:
     """Free: export review packets for a session reviewer, import its answers, re-apply
-    the fixed rules to stored scores, or compare a trial run with the reviewed ratings."""
+    the fixed rules to stored scores, or compare a trial run with the reviewed ratings. The
+    -explanations actions do the same for the texts that explain each rating."""
     from pathlib import Path
 
     from itn.analyze import review
     from itn.analyze.rubric import load_rubric
 
     rubric = load_rubric()
-    if args.action == "export":
+    if args.action == "export-explanations":
+        from itn.analyze import explain
+        from itn.storage import R2
+        if not args.ids:
+            sys.exit("export-explanations needs --ids")
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        explain.export_packets(R2(), args.ids, out, log=lambda m: print(m, flush=True))
+    elif args.action == "import-explanations":
+        from itn.analyze import explain
+        explain.import_answers(rubric["version"], [Path(p) for p in args.packets], [Path(p) for p in args.answers],
+                               args.reviewer, log=lambda m: print(m, flush=True))
+    elif args.action == "export":
         from itn.storage import R2
         with db.connect() as conn:
             print("Not yet reviewed (type, pre-sorted, raw band 0 least normal to 4, count):")
@@ -667,7 +680,8 @@ def main(argv=None) -> None:
     an.set_defaults(fn=cmd_analyze)
 
     rv = sub.add_parser("review", help="session review packets and answers (free, no model API)")
-    rv.add_argument("action", choices=["export", "import", "rescore", "agreement"])
+    rv.add_argument("action", choices=["export", "import", "export-explanations", "import-explanations",
+                                       "rescore", "agreement"])
     rv.add_argument("--dry-run", action="store_true", help="rescore: log the changes, write nothing")
     rv.add_argument("--sample-band", nargs=2, type=float, metavar=("LOW", "HIGH"),
                     help="export --sample: only model-rated items with raw score in [LOW, HIGH)")
