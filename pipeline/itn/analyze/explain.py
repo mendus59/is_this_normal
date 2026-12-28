@@ -280,9 +280,9 @@ def score_dims(conn, ids: list[str]) -> dict[str, dict]:
 
 # ---- the run -----------------------------------------------------------------------
 
-def run(p, ids: list[str], show: int = 40) -> dict[str, dict]:
-    """Explain the ratings of `ids` with the pipeline `p` (cache, batches, budget). Prints each
-    explanation when there are at most `show` items, so a pilot can be read from the run log."""
+def materials(r2, ids: list[str], log=print) -> tuple[list, dict[str, dict], dict[str, str], dict[str, str]]:
+    """The scored items among `ids`, each with its ratings (`dims`) and gathered material,
+    and every item's band and summary."""
     from itn.analyze.overview import current as overviews
     from itn.analyze.stages import _with_retry
     items, dims = [], {}
@@ -295,21 +295,28 @@ def run(p, ids: list[str], show: int = 40) -> dict[str, dict]:
             items += part
             dims.update(score_dims(c, [i.id for i in part]))
     items = [i for i in items if i.id in dims]
-    got_material: dict[str, dict] = {}
+    got: dict[str, dict] = {}
 
     def slice_(c, part):     # one connection per slice; retried whole if the server drops it
         for i in part:
-            got_material[i.id] = gather(c, p.r2, i, dims[i.id], briefs)
+            got[i.id] = {**gather(c, r2, i, dims[i.id], briefs), "dims": dims[i.id]}
 
     slices = [items[k:k + GATHER_SLICE] for k in range(0, len(items), GATHER_SLICE)]
     with ThreadPoolExecutor(GATHERERS) as pool:
         list(pool.map(lambda part: _with_retry(slice_, part), slices))
-    p.log(f"{STAGE}: material gathered for {len(items)} items")
+    log(f"{STAGE}: material gathered for {len(items)} items")
+    return items, got, band_of, briefs
+
+
+def run(p, ids: list[str], show: int = 40) -> dict[str, dict]:
+    """Explain the ratings of `ids` with the pipeline `p` (cache, batches, budget). Prints each
+    explanation when there are at most `show` items, so a pilot can be read from the run log."""
+    items, got_material, band_of, briefs = materials(p.r2, ids, p.log)
     sch = schema()
     jobs = []
     for i in items:
         m = got_material[i.id]
-        jobs.append((i.id, i.as_of, user_prompt(i, briefs.get(i.id), band_of.get(i.id), dims[i.id],
+        jobs.append((i.id, i.as_of, user_prompt(i, briefs.get(i.id), band_of.get(i.id), m["dims"],
                                                 m["related"], m["history"]), sch))
     got = p.call(STAGE, jobs)
     out = {}
@@ -348,6 +355,62 @@ def _store_clean(got: dict, cleaned: dict) -> None:
         with c.cursor() as cur:
             cur.executemany("UPDATE analysis SET output = %s WHERE id = %s", rows)
         c.commit()
+
+
+# ---- free: written in a Claude session (see itn.analyze.review) ----------------------
+
+REVIEW_SUFFIX = "-review"
+
+
+def export_packets(r2, ids: list[str], out, log=print) -> int:
+    """One packet per scored item: the same prompt a paid run would send, and the ids its
+    answer may link. Calls no model."""
+    from itn.analyze.stages import _hash
+    items, got, band_of, briefs = materials(r2, ids, log)
+    with out.open("w") as f:
+        for i in items:
+            m = got[i.id]
+            user = user_prompt(i, briefs.get(i.id), band_of.get(i.id), m["dims"], m["related"], m["history"])
+            f.write(json.dumps({"id": i.id, "type": i.type, "as_of": i.as_of.isoformat(), "title": i.title,
+                                "band": band_of.get(i.id), "allowed": sorted(m["allowed"]), "system": SYSTEM,
+                                "prompt": user, "schema": schema(), "prompt_hash": _hash(SYSTEM, user)}) + "\n")
+    log(f"{STAGE}: {len(items)} packets")
+    return len(items)
+
+
+def import_answers(version: str, packets: list, answers: list, writer: str, log=print) -> int:
+    """Each answer line: {"id", "prompt_hash", and the schema's fields}. An answer is stored
+    only if it matches its packet and the item still shows the band the packet explained."""
+    from psycopg.types.json import Jsonb
+
+    from itn.analyze.stages import _hash
+    lines = lambda paths: [json.loads(x) for p in paths for x in p.read_text().splitlines() if x.strip()]  # noqa: E731
+    by_id = {p["id"]: p for p in lines(packets)}
+    rows = []
+    with db.connect() as c:
+        band_of = bands(c)
+        for a in lines(answers):
+            pk = by_id.get(a.get("id"))
+            if not pk or a.get("prompt_hash") != pk["prompt_hash"]:
+                log(f"  skip {a.get('id')}: does not match a packet")
+                continue
+            if band_of.get(pk["id"]) != pk["band"]:
+                log(f"  skip {pk['id']}: its label changed since export")
+                continue
+            e = clean(a, set(pk["allowed"]))
+            if not e:
+                log(f"  skip {pk['id']}: no explanation")
+                continue
+            rows.append((STAGE, pk["id"], pk["as_of"], _hash("review", STAGE, writer, pk["prompt_hash"]),
+                         f"{version}-economy{REVIEW_SUFFIX}", writer, Jsonb(e)))
+        with c.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO analysis (kind, subject_id, as_of, input_hash, rubric_version, model, output)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (kind, input_hash) DO UPDATE SET output = EXCLUDED.output, created_at = now()", rows)
+        c.commit()
+    log(f"Imported {len(rows)} explanations")
+    return len(rows)
 
 
 # ---- the free estimate -------------------------------------------------------------
