@@ -19,8 +19,30 @@ from itn.storage import R2
 BANDS = [(80, "routine"), (60, "ordinary"), (40, "unusual"), (20, "novel"), (0, "unprecedented")]
 
 
-def band(percentile: float) -> str:
-    return next(name for floor, name in BANDS if percentile >= floor)
+# Share of an item's score that its two least normal dimensions make up; the rest is the
+# mean of all its dimensions. A plain mean hides an extreme departure (Dobbs came out
+# novel), and a rank calls ordinary items unprecedented because most items are routine.
+# Patrick chose this 2026-12-28.
+WEAKEST_WEIGHT = 0.67
+
+# Each dimension's final rating, without the reasons: the free database plan meters transfer.
+FINALS_SQL = ("(SELECT jsonb_object_agg(key, coalesce(value->'final', value->'rating'))"
+              " FROM jsonb_each(s.dimensions))")
+
+
+def label_score(finals: dict | None, raw: float) -> float:
+    """An item's published score, 0-100, from its own dimension ratings (0-4; -1 = could not
+    rate). Its band and its rank both come from this."""
+    rated = sorted(v for v in (finals or {}).values() if v is not None and v >= 0)
+    if not rated:
+        return round(raw * 100, 3)
+    weakest = rated[:2]
+    points = WEAKEST_WEIGHT * sum(weakest) / len(weakest) + (1 - WEAKEST_WEIGHT) * sum(rated) / len(rated)
+    return round(points * 25, 3)
+
+
+def band(score: float) -> str:
+    return next(name for floor, name in BANDS if score >= floor)
 
 
 def percentiles_by_type(raw_scores: dict[str, float], types: dict[str, str]) -> dict[str, float]:
@@ -35,7 +57,7 @@ def percentiles_by_type(raw_scores: dict[str, float], types: dict[str, str]) -> 
 
 
 def percentiles(raw_scores: dict[str, float]) -> dict[str, float]:
-    """Percentile of each raw score among all scores (0-100, higher = more normal)."""
+    """Percentile of each score among all scores (0-100, higher = more normal)."""
     ordered = sorted(raw_scores.values())
     n = len(ordered)
     if n == 0:
@@ -61,21 +83,21 @@ def build_catalog(conn) -> list[dict]:
     rows = conn.execute(
         """
         SELECT a.id, a.type, a.subtype, a.title, a.effective_date, a.in_scope, a.contentious,
-               a.official_summary, a.sources, s.raw, s.confidence
+               a.official_summary, a.sources, s.raw, s.confidence, """ + FINALS_SQL + """
         FROM artifact a
         LEFT JOIN score s ON s.artifact_id = a.id AND s.current
         WHERE a.in_scope
         ORDER BY a.effective_date DESC NULLS LAST, a.id
         """
     ).fetchall()
-    raw = {r[0]: r[9] for r in rows if r[9] is not None}
+    scores = {r[0]: label_score(r[11], r[9]) for r in rows if r[9] is not None}
     # Items the model read but could not rate on any dimension (too little material):
     # analyzed, so the site should not call them "not yet analyzed".
     unrated = {r[0] for r in rows if r[9] is None}
     insufficient = {r[0] for r in conn.execute(
         "SELECT DISTINCT subject_id FROM analysis WHERE kind IN ('type_assessment', 'verification')"
         " AND subject_id = ANY(%s)", (sorted(unrated),)).fetchall()} if unrated else set()
-    pct = percentiles_by_type(raw, {r[0]: r[1] for r in rows})
+    pct = percentiles_by_type(scores, {r[0]: r[1] for r in rows})
     # How each item's citations were judged (appropriate, stretch, improper, insufficient),
     # so the list can flag improper ones and filter by them.
     uses: dict[str, dict[str, int]] = {}
@@ -87,14 +109,14 @@ def build_catalog(conn) -> list[dict]:
     brief = briefs(conn)   # plain-language summaries (itn analyze --overview)
     later = standing_events(conn)   # no longer in effect / paused, from later items
     catalog = []
-    for (aid, typ, subtype, title, date, in_scope, contentious, summary, sources, _raw, conf) in rows:
+    for (aid, typ, subtype, title, date, in_scope, contentious, summary, sources, _raw, conf, _finals) in rows:
         entry = {
             "id": aid, "type": typ, "subtype": subtype, "title": title,
             "date": date.isoformat() if date else None,
             "summary": summary, "sources": sources,
         }
         if aid in pct:
-            entry.update(percentile=pct[aid], band=band(pct[aid]), confidence=conf)
+            entry.update(percentile=pct[aid], band=band(scores[aid]), confidence=conf)
         elif aid in insufficient:
             entry["analysis"] = "insufficient"
         if aid in uses:

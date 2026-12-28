@@ -1,5 +1,5 @@
 from itn import ids
-from itn.publish.export import band, percentiles
+from itn.publish.export import band, label_score, percentiles
 
 
 def test_percentiles_span_0_to_100():
@@ -17,6 +17,23 @@ def test_bands():
     assert band(45) == "unusual"
     assert band(20) == "novel"
     assert band(3) == "unprecedented"
+
+
+def _label(*finals):
+    return band(label_score({str(i): f for i, f in enumerate(finals)}, 0.5))
+
+
+def test_label_leans_on_the_two_least_normal_dimensions():
+    assert _label(2, 0, 2, 0, 3) == "unprecedented"      # Dobbs
+    assert _label(1, 1, 2, 2) == "novel"                 # the first travel ban
+    assert _label(3, 1, 3, 3, 4) == "unusual"            # one clear departure
+    assert _label(3, 3, 3, 3, 4) == "ordinary"           # never worse than its worst dimension
+    assert _label(4, 4, 4) == _label(4) == "routine"
+
+
+def test_label_score_skips_unrated_dimensions():
+    assert label_score({"a": 4, "b": -1, "c": None}, 0.5) == 100
+    assert label_score({"a": -1}, 0.7) == label_score(None, 0.7) == 70
 
 
 def test_ids():
@@ -108,7 +125,8 @@ def test_catalog_marks_items_the_model_could_not_rate():
     from itn.publish import export
 
     def row(aid, raw):
-        return (aid, "executive_document", "memorandum", "T", dt.date(2009, 5, 20), True, False, "", [], raw, 0.5)
+        return (aid, "executive_document", "memorandum", "T", dt.date(2009, 5, 20), True, False, "", [], raw, 0.5,
+                None if raw is None else {"scope": 3, "authority": 3})
 
     class Conn:
         def execute(self, sql, params=()):
@@ -127,7 +145,7 @@ def test_catalog_marks_items_the_model_could_not_rate():
             pass
 
     cat = {e["id"]: e for e in export.build_catalog(Conn())}
-    assert "band" in cat["fr/a"] and "analysis" not in cat["fr/a"]
+    assert cat["fr/a"]["band"] == "ordinary" and "analysis" not in cat["fr/a"]
     assert cat["fr/thin"].get("analysis") == "insufficient" and "band" not in cat["fr/thin"]
     assert "analysis" not in cat["fr/new"]
     assert cat["fr/a"]["citation_use"] == {"appropriate": 4, "improper": 1} and "citation_use" not in cat["fr/b"]
