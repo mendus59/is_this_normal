@@ -518,10 +518,10 @@ def cmd_calibration(args) -> None:
     """Free: each anchor's expected band next to its current score and comparison score."""
     from itn.analyze import estimate as est
     from itn.analyze.rubric import load_anchors
-    from itn.publish.export import BANDS
+    from itn.publish import export
 
-    def band(raw):
-        return next(name for floor, name in BANDS if raw * 100 >= floor) if raw is not None else "-"
+    def band(row):
+        return export.band(export.label_score(row[1], row[0])) if row else "-"
 
     hits = {"current": 0, "compare": 0, "economy": 0}
     n = 0
@@ -534,14 +534,15 @@ def cmd_calibration(args) -> None:
                 if not aid:
                     print(f"  {typ}: {a.get('id') or a.get('title')} not found")
                     continue
-                cur = conn.execute("SELECT raw FROM score WHERE artifact_id = %s AND current", (aid,)).fetchone()
+                cur = conn.execute(f"SELECT s.raw, {export.FINALS_SQL} FROM score s WHERE s.artifact_id = %s"
+                                   " AND s.current", (aid,)).fetchone()
                 def latest(pattern):
                     row = conn.execute(
-                        "SELECT s.raw FROM score s JOIN analysis an ON an.id = s.analysis_id"
+                        f"SELECT s.raw, {export.FINALS_SQL} FROM score s JOIN analysis an ON an.id = s.analysis_id"
                         " WHERE s.artifact_id = %s AND an.rubric_version ~ %s"
                         " ORDER BY an.created_at DESC, s.analysis_id DESC LIMIT 1", (aid, pattern)).fetchone()
-                    return band(row[0] if row else None)
-                b1 = band(cur[0] if cur else None)
+                    return band(row)
+                b1 = band(cur)
                 b2, b3 = latest(r"^[0-9]+-compare$"), latest(r"-economy")
                 n += 1
                 hits["current"] += b1 == a["expected"]
@@ -558,7 +559,7 @@ def cmd_calibration(args) -> None:
                               f" evidence {d.get('evidence')}  {(d.get('reason') or '')[:220]}")
         cost = conn.execute("SELECT id, status, cost_usd, scope->>'rubric' FROM run WHERE NOT dry_run"
                             " ORDER BY id DESC LIMIT 5").fetchall()
-    print(f"Matches (by raw score, pilot only): current {hits['current']}/{n}, compare {hits['compare']}/{n},"
+    print(f"Matches (by published label, pilot only): current {hits['current']}/{n}, compare {hits['compare']}/{n},"
           f" economy {hits['economy']}/{n}")
     for r in cost:
         print(f"  run {r[0]} {r[1]} ${r[2]} rubric {r[3]}")
