@@ -7,6 +7,7 @@ Results are cached in `analysis` (kind `overview`) by a hash of their input like
 other stage; the newest non-trial row per item is the published summary.
 """
 
+import json
 import math
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -180,6 +181,77 @@ def run(p, ids: list[str], show: int = 50) -> dict[str, str]:
         for i in items:
             p.log(f"\n[{i.id}] {i.title} ({i.type}, {i.effective_date})\n  {out.get(i.id, '(no summary)')}")
     return out
+
+
+# ---- free: checked and rewritten in a Claude session (see itn.analyze.review) ----------
+
+SOURCE_CHARS = 100_000       # a reviewer reads far more of the source than the paid pass
+WHOLE_TEXT = 10_000_000      # read it all, so the note on what was left out is right
+SYLLABUS_OPINION = 12_000    # with a full syllabus, the opinion's opening and end are enough
+REVIEW_SUFFIX = "-review"
+
+
+def source(item, text) -> str:
+    """The item's own material for a reviewer: the whole official summary and the text up to
+    SOURCE_CHARS. A cut is marked where it happens, so the reviewer knows what was not seen."""
+    official = (item.summary or "").strip()
+    body = "\n\n".join(t.strip() for t in text if t and t.strip()) if isinstance(text, list) else (text or "").strip()
+    limit = SOURCE_CHARS
+    if isinstance(text, list) and _HELD.search(official):
+        limit = SYLLABUS_OPINION
+    if len(body) > limit:
+        half = limit // 2
+        head, tail = (half, half) if isinstance(text, list) else (limit - 10_000, 10_000)
+        body = f"{body[:head]}\n[... {len(body) - limit:,} characters left out here ...]\n{body[-tail:]}"
+    return f"Official summary:\n{official or '(none)'}\n\nText:\n{body or '(none)'}"
+
+
+def export_packets(r2, ids: list[str], out, log=print) -> int:
+    """One packet per item: its published summary and its source text. Calls no model."""
+    from itn.analyze.stages import _hash
+    with db.connect() as c:
+        items = data.load_items(c, ids)
+        now = current(c, ids)
+
+    def text(i):
+        return read(r2, i) if i.type == "scotus_case" else data.text_of(r2, i.text_keys, WHOLE_TEXT)
+
+    with ThreadPoolExecutor(READERS) as pool:
+        texts = dict(zip([i.id for i in items], pool.map(text, items)))
+    with out.open("w") as f:
+        for i in items:
+            src = source(i, texts[i.id])
+            f.write(json.dumps({"id": i.id, "type": i.type, "title": i.title, "as_of": i.as_of.isoformat(),
+                                "effective": str(i.effective_date), "current": now.get(i.id), "source": src,
+                                "prompt_hash": _hash(SYSTEM, i.id, src)}) + "\n")
+    log(f"{STAGE}: {len(items)} packets")
+    return len(items)
+
+
+def import_answers(version: str, packets: list, answers: list, writer: str, log=print) -> int:
+    """Each answer line: {"id", "prompt_hash", "summary"}. Stored as the item's newest summary."""
+    from psycopg.types.json import Jsonb
+
+    from itn.analyze.stages import _hash
+    lines = lambda paths: [json.loads(x) for p in paths for x in p.read_text().splitlines() if x.strip()]  # noqa: E731
+    by_id = {p["id"]: p for p in lines(packets)}
+    rows = []
+    for a in lines(answers):
+        pk, s = by_id.get(a.get("id")), clean(a)
+        if not pk or a.get("prompt_hash") != pk["prompt_hash"] or not s:
+            log(f"  skip {a.get('id')}: no matching packet or no summary")
+            continue
+        rows.append((STAGE, pk["id"], pk["as_of"], _hash("review", STAGE, writer, pk["prompt_hash"]),
+                     f"{version}-economy{REVIEW_SUFFIX}", writer, Jsonb({"summary": s})))
+    with db.connect() as c:
+        with c.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO analysis (kind, subject_id, as_of, input_hash, rubric_version, model, output)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)"
+                " ON CONFLICT (kind, input_hash) DO UPDATE SET output = EXCLUDED.output, created_at = now()", rows)
+        c.commit()
+    log(f"Imported {len(rows)} summaries")
+    return len(rows)
 
 
 # ---- the free estimate -------------------------------------------------------------

@@ -94,3 +94,44 @@ def test_short_syllabus_with_held_is_sent_whole():
     m = ov.ruling_material(_item("Facts. Held: Affirmed."), ["Opinion short."])
     assert m.startswith("Syllabus or summary:\nFacts. Held: Affirmed.")
     assert "End of the Court's opinion" not in m
+
+
+def test_session_summaries_round_trip(tmp_path, monkeypatch):
+    import contextlib
+    import datetime as dt
+    import json
+    from types import SimpleNamespace as NS
+
+    from itn.analyze import overview
+
+    wrote = []
+
+    class Conn:
+        def cursor(self):
+            return contextlib.nullcontext(NS(executemany=lambda sql, rows: wrote.extend(rows)))
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(overview.db, "connect", lambda: contextlib.nullcontext(Conn()))
+    item = NS(id="pl/1-1", type="public_law", title="T", as_of=dt.date(2020, 1, 1), effective_date=dt.date(2020, 1, 2),
+              summary="Official.", text_keys=["k"])
+    monkeypatch.setattr(overview.data, "load_items", lambda c, ids: [item])
+    monkeypatch.setattr(overview.data, "text_of", lambda r2, keys, n: "x" * 150_000)
+    monkeypatch.setattr(overview, "current", lambda c, ids: {"pl/1-1": "Old."})
+    packets, answers = tmp_path / "p.jsonl", tmp_path / "a.jsonl"
+    assert overview.export_packets(None, ["pl/1-1"], packets) == 1
+    pk = json.loads(packets.read_text())
+    assert pk["current"] == "Old." and "50,000 characters left out" in pk["source"]
+    good = {"id": "pl/1-1", "prompt_hash": pk["prompt_hash"], "summary": "New."}
+    answers.write_text(json.dumps(good) + "\n" + json.dumps({**good, "prompt_hash": "x"}) + "\n")
+    assert overview.import_answers("v1", [packets], [answers], "session") == 1
+    assert wrote[0][-1].obj == {"summary": "New."}
+
+
+def test_reviewer_source_keeps_the_whole_syllabus():
+    from types import SimpleNamespace as NS
+
+    from itn.analyze import overview
+    s = overview.source(NS(summary="Facts. " * 3000 + "Held: yes."), ["a" * 50_000])
+    assert "Held: yes." in s and "characters left out" in s and len(s) < 40_000
