@@ -24,6 +24,7 @@ from pypdf import PdfReader
 from itn import db, http, ids, ligatures
 from itn.extract import citations
 from itn.http import get
+from itn.ingest import opinion_breaks
 
 SITE = "https://www.supremecourt.gov"
 SOURCE = "supremecourt_gov"
@@ -147,7 +148,9 @@ def split_opinions(pages: list[str]) -> tuple[str | None, list[tuple[str, str]]]
     if not out and syllabus:
         # A short per curiam with no running heads reads as all syllabus.
         out = [("Per Curiam", syllabus)]
-    return syllabus, out
+    # An opinion can begin partway down a page, under its own running head.
+    texts = opinion_breaks.rejoin([(kind_of(label), author_of(label), text) for label, text in out])
+    return syllabus, [(label, text) for (label, _), text in zip(out, texts)]
 
 
 def pdf_pages(data: bytes) -> list[str]:

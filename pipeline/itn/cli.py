@@ -13,13 +13,13 @@ def cmd_migrate(args) -> None:
     print("Applied:", ", ".join(applied) if applied else "nothing (up to date)")
 
 
-ON_DEMAND = {"tidy-texts", "fix-pages"}
+ON_DEMAND = {"tidy-texts", "fix-pages", "opinion-breaks"}
 
 
 def cmd_ingest(args) -> None:
     from itn.ingest import (
         cap_scotus, cited_scotus, cited_usc, congress_laws, court_opinions, courtlistener_scotus, federal_register,
-        fix_pages,
+        fix_pages, opinion_breaks,
         scotus_bound, scotus_repair, supremecourt_gov, tidy_texts,
     )
     from itn.extract import text_citations
@@ -47,6 +47,7 @@ def cmd_ingest(args) -> None:
         "scotus-repair": lambda conn: scotus_repair.run(conn, r2=r2),
         "court-opinions": lambda conn: court_opinions.run(conn, max_minutes=min(args.max_minutes, 30)),
         "tidy-texts": lambda conn: tidy_texts.run(conn, r2=r2, max_minutes=args.max_minutes),
+        "opinion-breaks": lambda conn: opinion_breaks.run(conn, r2=r2, max_minutes=args.max_minutes),
         "fix-pages": lambda conn: fix_pages.run(conn, r2=r2, max_minutes=args.max_minutes, ids=args.ids),
         "scotus": lambda conn: courtlistener_scotus.run(
             conn, r2=r2, since=args.since_date, fetch_text=not args.no_text,
@@ -627,7 +628,7 @@ def main(argv=None) -> None:
     sub.add_parser("migrate", help="apply database migrations").set_defaults(fn=cmd_migrate)
 
     ing = sub.add_parser("ingest", help="pull public records (free)")
-    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "tidy-texts", "fix-pages"])
+    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "tidy-texts", "fix-pages", "opinion-breaks"])
     ing.add_argument("--since", type=int, help="Federal Register: first year to (re)ingest")
     ing.add_argument("--since-congress", type=int, help="Congress.gov: first Congress to (re)ingest")
     ing.add_argument("--since-term", type=int, help="supremecourt.gov: first October Term to (re)ingest")
