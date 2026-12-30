@@ -90,3 +90,13 @@ def test_get_returns_429_when_wait_exceeds_max_wait(monkeypatch):
             lambda r: httpx.Response(429, headers={"Retry-After": "2192"}))) as client:
         resp = http.get(client, "https://example.test/x", max_wait=180)
     assert resp.status_code == 429
+
+
+def test_correction_notice_does_not_replace_its_order():
+    from itn.ingest.federal_register import is_order_correction
+
+    assert is_order_correction({"title": "Correction", "executive_order_number": "13526"})
+    assert not is_order_correction({"title": "Classified National Security Information",
+                                    "executive_order_number": "13526"})
+    # A notice without an order number has its own ID, so it takes nothing's place.
+    assert not is_order_correction({"title": "Correction", "executive_order_number": None})
