@@ -90,6 +90,12 @@ def fetch_year(client: httpx.Client, year: int) -> Iterator[dict]:
         url = page.get("next_page_url")
 
 
+def is_order_correction(doc: dict) -> bool:
+    """A correction notice printed under an executive order's own number (C1-2009-31418 for
+    EO 13526). It would take the order's place, because an order's ID is its number."""
+    return bool(doc.get("executive_order_number")) and (doc.get("title") or "").startswith("Correction")
+
+
 def to_artifact(doc: dict) -> dict:
     """Map one Federal Register result to an artifact row."""
     subtype = _slug(doc.get("subtype")) or "other"
@@ -178,10 +184,14 @@ def run(conn, r2=None, since_year: int | None = None, fetch_text: bool = True) -
     with http.client() as client:
         for year in range(start, this_year + 1):
             for doc in fetch_year(client, year):
+                if is_order_correction(doc):
+                    continue
                 artifact = to_artifact(doc)
                 raw_url = artifact["metadata"].get("raw_text_url")
+                # A stored correction notice counts as no text, so the order itself replaces it.
                 has_text = conn.execute(
-                    "SELECT text_key IS NOT NULL FROM artifact WHERE id = %s", (artifact["id"],)
+                    "SELECT text_key IS NOT NULL AND NOT (subtype = 'executive_order' AND title LIKE 'Correction%%')"
+                    " FROM artifact WHERE id = %s", (artifact["id"],)
                 ).fetchone()
                 if fetch_text and r2 and raw_url and not (has_text and has_text[0]):
                     time.sleep(TEXT_DELAY_SECONDS)
