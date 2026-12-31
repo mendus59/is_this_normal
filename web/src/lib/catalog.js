@@ -158,12 +158,13 @@ export function applyFilters(catalog, f, parsed = parseQuery(f.q)) {
   const from = f.from ? Number(f.from) : -Infinity;
   const to = f.to ? Number(f.to) : Infinity;
   const cites = f.cites ? new Set(f.cites.split(",")) : null;
+  const bands = f.band ? new Set(f.band.split(",")) : null;
   return catalog.filter((a) =>
     (!cites || cites.has(a.citeKey)) &&
     (!f.type || a.type === f.type) &&
     (!f.sub || a.subtype === f.sub) &&
     (!f.admin || a.admin === f.admin) &&
-    (!f.band || a.bandKey === f.band) &&
+    (!bands || bands.has(a.bandKey)) &&
     (!f.stand || a.standKey === f.stand) &&
     (!(f.from || f.to) || (a.year !== null && a.year >= from && a.year <= to)) &&
     matchesQuery(a, parsed));
