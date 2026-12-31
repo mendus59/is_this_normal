@@ -9,12 +9,11 @@ export function bindFilters(catalog, onChange, { extra = () => ({}) } = {}) {
     from: document.getElementById("f-from"),
     to: document.getElementById("f-to"),
     admin: document.getElementById("f-admin"),
-    stand: document.getElementById("f-stand"),
     sort: document.getElementById("f-sort"),
   };
-  // Checkbox groups (citation use, normalcy): all checked (the default) means no filter;
+  // Checkbox groups (citation use, normalcy, still in effect, why not): all checked (the default) means no filter;
   // the URL keeps only a narrower choice, as a comma list ("-" when none are checked).
-  const groups = Object.fromEntries(["cites", "band"].map((k) => [k, [...document.querySelectorAll(`input[name=f-${k}]`)]]));
+  const groups = Object.fromEntries(["cites", "band", "stand", "why"].map((k) => [k, [...document.querySelectorAll(`input[name=f-${k}]`)]]));
   const groupValue = (k) => {
     const boxes = groups[k];
     const on = boxes.filter((b) => b.checked).map((b) => b.value);
@@ -44,7 +43,7 @@ export function bindFilters(catalog, onChange, { extra = () => ({}) } = {}) {
   let t;
   el.q.addEventListener("input", () => { clearTimeout(t); t = setTimeout(fire, 150); });
   el.type.addEventListener("change", () => { fillSubtypes(el, catalog, el.type.value); fire(); });
-  for (const k of ["sub", "from", "to", "admin", "stand", "sort"]) el[k]?.addEventListener("change", fire);
+  for (const k of ["sub", "from", "to", "admin", "sort"]) el[k]?.addEventListener("change", fire);
   for (const boxes of Object.values(groups)) for (const b of boxes) b.addEventListener("change", fire);
   document.getElementById("f-reset").addEventListener("click", () => {
     for (const input of Object.values(el)) if (input) input.value = "";
