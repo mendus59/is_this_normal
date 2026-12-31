@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "export packets, import answers (-explanations, -summaries: the same for those texts), or rescore (re-apply fixed rules to stored scores; the dry run only lists the changes)"
+        description: "export packets, import answers (-explanations, -summaries, -cite-notes: the same for those texts; export-cite-notes with no ids takes every item whose notes are missing or out of date), or rescore (re-apply fixed rules to stored scores; the dry run only lists the changes)"
         type: choice
-        options: [export, import, export-explanations, import-explanations, export-summaries, import-summaries, rescore, rescore-dry-run, agreement]
+        options: [export, import, export-explanations, import-explanations, export-summaries, import-summaries, export-cite-notes, import-cite-notes, rescore, rescore-dry-run, agreement]
         default: export
       ids:
         description: "export: these artifact IDs instead of a selection (space separated)"
@@ -94,6 +94,12 @@ jobs:
         run: |
           case "$BATCH" in *[!A-Za-z0-9_-]*|"") echo "batch must be letters, digits, - or _"; exit 1;; esac
           itn review "${{ inputs.action }}" --ids $IDS --out "reviews/$BATCH/packets.jsonl"
+      - name: Export packets for citation notes
+        if: inputs.action == 'export-cite-notes'
+        run: |
+          case "$BATCH" in *[!A-Za-z0-9_-]*|"") echo "batch must be letters, digits, - or _"; exit 1;; esac
+          if [ -n "$IDS" ]; then itn review export-cite-notes --ids $IDS --out "reviews/$BATCH/packets.jsonl"
+          else itn review export-cite-notes --missing --out "reviews/$BATCH/packets.jsonl"; fi
       - name: Push packets to branch review/<batch>
         if: startsWith(inputs.action, 'export')
         run: |

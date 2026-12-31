@@ -24,6 +24,9 @@ def system_prompt(rubric: dict, stage: str) -> str:
     if stage == "explanation":
         from itn.analyze.explain import SYSTEM as EXPLAIN
         return EXPLAIN
+    if stage == "citation_note":
+        from itn.analyze.cite_notes import SYSTEM as NOTES
+        return NOTES
     if stage == "overview":
         from itn.analyze.overview import SYSTEM as OVERVIEW
         return OVERVIEW

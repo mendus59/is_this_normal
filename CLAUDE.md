@@ -7,7 +7,10 @@
   GitHub environment. Scheduled workflows must never receive `ANTHROPIC_API_KEY`. The one
   automatic paid run is Analyze after each Ingest: `analyze --unscored --profile economy`
   on Haiku, capped by `vars.AUTO_SCORE_BUDGET` (default $1), off when `vars.AUTO_SCORE` is
-  `false` (Patrick's choice, 2026-11-20). Widen it only with his go-ahead.
+  `false` (Patrick's choice, 2026-11-20). Since 2026-12-31 (his ask) the same run also
+  checks new citations (`--citations --unchecked`) and writes notes on stretch or improper
+  ones (`--cite-notes --unscored`), each capped by `vars.AUTO_CITE_BUDGET` (default $0.25).
+  Widen it only with his go-ahead.
 - Analysis inputs must be filtered to material dated before the artifact's `as_of` date in
   the data layer, not only by prompt instructions.
 

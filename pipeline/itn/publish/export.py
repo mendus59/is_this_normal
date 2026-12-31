@@ -11,6 +11,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from bisect import bisect_right
 
+from itn.analyze.cite_notes import current as cite_notes
 from itn.analyze.explain import current as explanations
 from itn.analyze.overview import current as briefs
 from itn import standing
@@ -184,9 +185,10 @@ def build_details(conn, catalog: list[dict] | None = None) -> dict[str, dict]:
         for aid, ex in explanations(conn).items():
             if aid in arts and aid in rated:
                 arts[aid]["rating"]["analysis"] = with_titles(ex, titles, dates)
+    notes = cite_notes(conn)   # why flagged citations were judged so (itn analyze --cite-notes)
     seen = set()
-    for (from_comp, from_art, to, pin, raw, verdict, reason) in conn.execute(
-            "SELECT c.from_component, f.artifact_id, c.to_artifact, c.pinpoint, c.raw_text, u.verdict, u.reason"
+    for (cid, from_comp, from_art, to, pin, raw, verdict, reason) in conn.execute(
+            "SELECT c.id, c.from_component, f.artifact_id, c.to_artifact, c.pinpoint, c.raw_text, u.verdict, u.reason"
             " FROM citation c JOIN component f ON f.id = c.from_component"
             " LEFT JOIN citation_use u ON u.citation_id = c.id"
             " ORDER BY f.artifact_id, f.ord, c.id"):
@@ -195,12 +197,25 @@ def build_details(conn, catalog: list[dict] | None = None) -> dict[str, dict]:
             if verdict:
                 # How the citation is used (appropriate, stretch, improper, insufficient) and why.
                 cite.update(use=verdict, why=reason)
+                note = (notes.get(from_art) or {}).get("notes", {}).get(str(cid))
+                if verdict in ("stretch", "improper"):
+                    cite["_id"] = cid
+                    if note:
+                        cite["note"] = note
                 tally = arts[from_art]["citation_use"]
                 tally[verdict] = tally.get(verdict, 0) + 1
             arts[from_art]["cites"].append(cite)
         if to in arts and (to, from_art) not in seen and len(arts[to]["cited_by"]) < MAX_CITED_BY:
             seen.add((to, from_art))
             arts[to]["cited_by"].append({"id": from_art, "title": titles.get(from_art)})
+    for aid, n in notes.items():
+        # The item-level summary only while it covers exactly the citations flagged now.
+        flagged = sorted(int(k) for c in arts.get(aid, {}).get("cites", []) if (k := c.get("_id")) is not None)
+        if aid in arts and n.get("summary") and flagged and flagged == n.get("cites"):
+            arts[aid]["citation_notes"] = n["summary"]
+    for a in arts.values():
+        for c in a["cites"]:
+            c.pop("_id", None)
     conn.commit()
     return arts
 

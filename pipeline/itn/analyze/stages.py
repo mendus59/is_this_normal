@@ -251,6 +251,11 @@ class Pipeline:
         from itn.analyze import explain
         self._run_task(lambda: explain.run(self, ids))
 
+    def write_cite_notes(self, ids: list[str]) -> None:
+        """Why flagged citations were judged a stretch or improper (see itn.analyze.cite_notes)."""
+        from itn.analyze import cite_notes
+        self._run_task(lambda: cite_notes.run(self, ids))
+
     def _run_task(self, fn) -> None:
         status = "done"
         try:
