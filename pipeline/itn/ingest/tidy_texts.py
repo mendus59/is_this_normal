@@ -12,8 +12,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from itn import http, ligatures, pagecheck
-from itn.http import get
+from itn import http, ligatures
 from itn.ingest import congress_laws
 
 WORKERS = 8
@@ -59,10 +58,8 @@ def laws(conn, r2, deadline: float, log=print) -> int:
             if time.monotonic() > deadline:
                 return aid, None
             c, n = _LAW_ID.match(aid).groups()
-            resp = get(client, congress_laws.GOVINFO_TEXT.format(c=c, n=n))
-            if not resp.is_success or pagecheck.gpo_problem(resp.text, str(resp.url)):
-                return aid, False
-            return aid, r2.put_text(key, congress_laws.law_text(resp.text))
+            text, _ = congress_laws.fetch_text(client, c, n)
+            return aid, r2.put_text(key, text) if text else False
 
         with ThreadPoolExecutor(GOVINFO_WORKERS) as pool:
             for aid, digest in pool.map(refetch, [r for r in todo if _LAW_ID.match(r[0])]):
