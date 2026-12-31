@@ -17,6 +17,11 @@ import Base from "../layouts/Base.astro";
     <section id="d-use" class="use-summary" hidden>
       <p><b>How its citations are used.</b> <span class="tally"></span></p>
       <p class="legend">Each checked citation is marked in the text: <span class="cu-badge v-appropriate">Appropriate</span> the cited authority supports it; <span class="cu-badge v-stretch">Stretch</span> not technically wrong, but beyond what the authority held; <span class="cu-badge v-improper">Improper</span> the authority does not say this (two independent checks agreed). Select a mark for the reason. <a id="m-link" href="#">How citations are checked</a></p>
+      <div id="d-flagged" hidden>
+        <h3>Why some citations were flagged</h3>
+        <p class="flag-sum"></p>
+        <ul class="flag-list"></ul>
+      </div>
     </section>
     <section id="d-brief" class="brief" hidden><h2>In brief</h2><p></p><p class="brief-note">A plain-language summary written by an AI model from this item's official summary and text. Read the text for the details.</p></section>
     <section id="d-rating" class="rating" hidden>
@@ -134,7 +139,7 @@ import Base from "../layouts/Base.astro";
     const why = document.createElement("span");
     why.className = "cu-why";
     why.hidden = true;
-    why.textContent = c.why || "No reason recorded.";
+    why.textContent = c.note || c.why || "No reason recorded.";
     b.addEventListener("click", () => {
       why.hidden = !why.hidden;
       b.setAttribute("aria-expanded", String(!why.hidden));
@@ -237,6 +242,28 @@ import Base from "../layouts/Base.astro";
       $("d-use").hidden = false;
       $("d-use").querySelector(".tally").textContent = ORDER.filter((v) => tally[v])
         .map((v) => `${tally[v]} ${v === "insufficient" ? "not enough to judge" : USE[v].toLowerCase()}`).join(", ") + ".";
+    }
+    const flagged = doc.cites.filter((c) => c.use === "stretch" || c.use === "improper");
+    if (flagged.length) {
+      $("d-flagged").hidden = false;
+      const sum = $("d-flagged").querySelector(".flag-sum");
+      sum.textContent = doc.citation_notes ?? "";
+      sum.hidden = !doc.citation_notes;
+      $("d-flagged").querySelector(".flag-list").replaceChildren(...flagged.map((c) => {
+        const li = document.createElement("li");
+        const tag = document.createElement("span");
+        tag.className = `cu-badge static v-${c.use}`;
+        tag.textContent = USE[c.use];
+        const name = document.createElement(c.title ? "a" : "span");
+        if (c.title) (name as HTMLAnchorElement).href = readerUrl(c.to);
+        name.textContent = c.title ?? c.raw;
+        const raw = document.createElement("span");
+        raw.className = "mono"; raw.textContent = ` ${c.raw}${c.pin ? ", " + c.pin : ""}`;
+        const why = document.createElement("p");
+        why.textContent = c.note || c.why || "No reason recorded.";
+        li.append(tag, " ", name, raw, why);
+        return li;
+      }));
     }
     const byTarget = new Map();
     for (const c of doc.cites) {
@@ -409,5 +436,9 @@ import Base from "../layouts/Base.astro";
   :global(.cu-cite.v-improper) { text-decoration-color: var(--bad); }
   :global(.cu-cite.v-insufficient) { text-decoration-style: dotted; text-decoration-color: var(--ink-soft); }
   :global(.cu-why[hidden]) { display: none; }
+  #d-flagged h3 { font-size: 16px; margin: 14px 0 4px; }
+  #d-flagged .flag-list { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 10px; }
+  #d-flagged .flag-list :global(p) { margin: 4px 0 0; font-size: 15px; }
+  #d-flagged .flag-list :global(.mono) { font-size: 12.5px; color: var(--ink-soft); }
   :global(.cu-why) { display: block; margin: 4px 0 8px; padding: 6px 10px; border-left: 3px solid var(--rule); background: var(--accent-wash); color: var(--ink); font-size: 14px; }
 </style>

@@ -150,6 +150,7 @@ stages:
   citation_use: haiku
   overview: haiku            # public plain-language summary (itn analyze --overview)
   explanation: sonnet        # analysis section explaining each rating (itn analyze --explain)
+  citation_note: haiku       # why citations were judged a stretch or improper (itn analyze --cite-notes)
   authority_digest: sonnet
   type_assessment: sonnet
   verification: opus
@@ -167,6 +168,7 @@ economy:
     citation_use: haiku
     overview: haiku
     explanation: haiku
+    citation_note: haiku
     authority_digest: haiku
     type_assessment: haiku
     verification: haiku

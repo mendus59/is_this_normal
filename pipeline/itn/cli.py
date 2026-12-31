@@ -315,6 +315,8 @@ def cmd_analyze(args) -> None:
         return _analyze_overview(args)
     if args.explain:
         return _analyze_explain(args)
+    if args.cite_notes:
+        return _analyze_cite_notes(args)
     scope = {"ids": args.ids, "type": args.type, "years": args.years, "unscored": args.unscored,
              "unreviewed": args.unreviewed, "pilot": args.pilot, "sample": args.sample, "compare": args.compare, "profile": args.profile}
     print(f"Scope: {scope}  budget: ${args.budget:.2f}  max tier: {args.max_tier}  dry run: {args.dry_run}")
@@ -371,12 +373,50 @@ def _analyze_citations(args) -> None:
     with db.connect() as conn:
         ids = _citation_scope(conn, args)
     if not ids:
+        if args.unchecked:
+            print("Nothing to check: every checkable citation already has a verdict.")
+            return
         sys.exit("Nothing in scope.")
     print(f"Checking the citations of {len(ids)} items", flush=True)
     pipeline = Pipeline(R2(), anthropic.Anthropic(), load_rubric(), args.budget, args.max_tier,
                         compare=args.compare, dispatched_by=os.environ.get("GITHUB_ACTOR"), scope=scope,
                         log=lambda m: print(m, flush=True), profile=args.profile)
     pipeline.check_citations(ids)
+
+
+def _analyze_cite_notes(args) -> None:
+    """Why citations were judged a stretch or improper (see itn.analyze.cite_notes). Always
+    the economy profile on Haiku; with --unscored, only items whose notes are missing or
+    out of date."""
+    from itn.analyze import cite_notes as cn
+    scope = {"task": "cite_notes", "ids": args.ids, "missing": args.unscored, "compare": args.compare}
+    print(f"Scope: {scope}  budget: ${args.budget:.2f}  dry run: {args.dry_run}")
+    with db.connect() as conn:
+        ids = cn.scope_ids(conn, ids=args.ids, missing=args.unscored)
+        if args.dry_run:
+            e = cn.estimate(cn.counts_for(conn, ids)) if ids else {"items": 0, "citations": 0, "usd": 0.0}
+            print(f"== Citation notes on Haiku: {e['items']:,} items, {e['citations']:,} flagged citations,"
+                  f" about ${e['usd']:,.2f}")
+            print("\nDry run: no model was called and nothing was spent.")
+            return
+    if not ids:
+        print("Nothing to explain: no item has flagged citations without current notes.")
+        return
+    if args.budget <= 0:
+        sys.exit("A paid run needs --budget greater than 0.")
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        sys.exit("ANTHROPIC_API_KEY is not set. Paid runs only work in the `paid` environment.")
+    import anthropic
+
+    from itn.analyze.rubric import load_rubric
+    from itn.analyze.stages import Pipeline
+    from itn.storage import R2
+
+    print(f"Writing citation notes for {len(ids)} items", flush=True)
+    pipeline = Pipeline(R2(), anthropic.Anthropic(), load_rubric(), args.budget, "haiku",
+                        compare=args.compare, dispatched_by=os.environ.get("GITHUB_ACTOR"), scope=scope,
+                        log=lambda m: print(m, flush=True), profile="economy")
+    pipeline.write_cite_notes(ids)
 
 
 def _overview_scope(conn, args) -> list[str]:
@@ -576,7 +616,18 @@ def cmd_review(args) -> None:
     from itn.analyze.rubric import load_rubric
 
     rubric = load_rubric()
-    if args.action in ("export-explanations", "export-summaries"):
+    if args.action == "export-cite-notes":
+        from itn.analyze import cite_notes
+        from itn.storage import R2
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        cite_notes.export_packets(R2(), args.ids or None, out, log=lambda m: print(m, flush=True),
+                                  missing=args.missing)
+    elif args.action == "import-cite-notes":
+        from itn.analyze import cite_notes
+        cite_notes.import_answers(rubric["version"], [Path(p) for p in args.packets],
+                                  [Path(p) for p in args.answers], args.reviewer, log=lambda m: print(m, flush=True))
+    elif args.action in ("export-explanations", "export-summaries"):
         from itn.analyze import explain, overview
         from itn.storage import R2
         if not args.ids:
@@ -676,6 +727,9 @@ def main(argv=None) -> None:
     an.add_argument("--explain", action="store_true",
                     help="write the analysis section explaining each scored item's rating"
                          " (with --unscored: only items without a current one)")
+    an.add_argument("--cite-notes", action="store_true",
+                    help="explain why citations were judged a stretch or improper"
+                         " (with --unscored: only items whose notes are missing or out of date)")
     an.add_argument("--unchecked", action="store_true",
                     help="--citations: only items with citations not judged yet")
     an.add_argument("--sample", type=int, default=0,
@@ -684,7 +738,10 @@ def main(argv=None) -> None:
 
     rv = sub.add_parser("review", help="session review packets and answers (free, no model API)")
     rv.add_argument("action", choices=["export", "import", "export-explanations", "import-explanations",
-                                       "export-summaries", "import-summaries", "rescore", "agreement"])
+                                       "export-summaries", "import-summaries", "export-cite-notes",
+                                       "import-cite-notes", "rescore", "agreement"])
+    rv.add_argument("--missing", action="store_true",
+                    help="export-cite-notes: only items whose notes are missing or out of date")
     rv.add_argument("--dry-run", action="store_true", help="rescore: log the changes, write nothing")
     rv.add_argument("--sample-band", nargs=2, type=float, metavar=("LOW", "HIGH"),
                     help="export --sample: only model-rated items with raw score in [LOW, HIGH)")

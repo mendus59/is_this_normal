@@ -11,7 +11,7 @@ Is a Supreme Court ruling, executive action or contentious law "normal"?
 - Explains each rating, linking the closest earlier items or showing how similar situations were handled before.
 - Ingests public records daily (Federal Register, Congress, Supreme Court) and scores new entries within a small budget.
 - Flags items no longer in effect (revoked, overruled, struck down or repealed), read from the records that came after.
-- Marks each checked citation as appropriate, a stretch, or improper, with the reason, and flags and filters items that cite improperly.
+- Marks each checked citation as appropriate, a stretch, or improper, explains each flagged one in plain words, and filters by it.
 <!-- site-summary:end -->
 
 <!-- site-screenshot: docs/screenshot.jpg -->

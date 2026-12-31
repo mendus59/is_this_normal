@@ -69,7 +69,11 @@ def test_build_details_links_opinions_and_citations():
             return self.rows
 
     class Conn:
-        def execute(self, sql, *_):
+        def execute(self, sql, *params):
+            if "kind = %s" in sql and "DISTINCT ON (subject_id)" in sql and params[0][0] == "citation_note":
+                return Cur([("scotus/576-us-644", {"summary": "One stretch, in the Court's opinion.",
+                                                   "notes": {"7": "Griswold was about marital privacy."},
+                                                   "cites": [7]})])
             if "kind = %s" in sql and "DISTINCT ON (subject_id)" in sql:
                 return Cur([("scotus/576-us-644", {"summary": "The Court held that states must license same-sex marriages."})])
             if "FROM artifact WHERE in_scope" in sql:
@@ -86,9 +90,9 @@ def test_build_details_links_opinions_and_citations():
             if "SELECT id, title FROM artifact" in sql:
                 return Cur([("scotus/576-us-644", "Obergefell v. Hodges"),
                             ("scotus/381-us-479", "Griswold v. Connecticut")])
-            return Cur([("scotus/576-us-644#0-majority", "scotus/576-us-644", "scotus/381-us-479",
+            return Cur([(7, "scotus/576-us-644#0-majority", "scotus/576-us-644", "scotus/381-us-479",
                          "485", "381 U.S. 479", "stretch", "Griswold protected marital privacy only."),
-                        ("scotus/576-us-644#0-majority", "scotus/576-us-644", "usc/42/1983", None,
+                        (8, "scotus/576-us-644#0-majority", "scotus/576-us-644", "usc/42/1983", None,
                          "42 U.S.C. § 1983", None, None)])
 
         def commit(self):
@@ -99,6 +103,8 @@ def test_build_details_links_opinions_and_citations():
     assert o["opinions"][0]["text"] == "text/scotus/576-us-644/0-majority.txt"
     assert [c["title"] for c in o["cites"]] == ["Griswold v. Connecticut", None]
     assert o["cites"][0]["use"] == "stretch" and "use" not in o["cites"][1]
+    assert o["cites"][0]["note"] == "Griswold was about marital privacy." and "_id" not in o["cites"][0]
+    assert o["citation_notes"] == "One stretch, in the Court's opinion."
     assert o["citation_use"] == {"stretch": 1}
     assert o["brief"].startswith("The Court held") and "brief" not in d["scotus/381-us-479"]
     assert d["scotus/381-us-479"]["cited_by"] == [{"id": "scotus/576-us-644", "title": "Obergefell v. Hodges"}]
