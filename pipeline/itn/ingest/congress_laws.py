@@ -18,6 +18,7 @@ import httpx
 from itn import db, http, ids, pagecheck
 from itn.config import CONTENTIOUS_THRESHOLD, SCOPE_START, require
 from itn.http import get
+from itn.ingest import law_pages
 
 API = "https://api.congress.gov/v3"
 SOURCE = "congress_laws"
@@ -194,6 +195,24 @@ def law_text(page: str) -> str:
     return "\n".join(line.rstrip() for line in body.split("\n")).strip("\n") + "\n"
 
 
+def fetch_text(client, congress: str, number: str) -> tuple[str | None, str | None]:
+    """(text, None), or (None, why) when GovInfo does not have the law's text. Pages the
+    plain text leaves out are taken from GovInfo's structured copy when that has them."""
+    resp = get(client, GOVINFO_TEXT.format(c=congress, n=number))
+    # GovInfo answers a law it has not posted yet with a "Page Not Found" page and
+    # status 200, so check the page is the law's text.
+    reason = (pagecheck.gpo_problem(resp.text, str(resp.url)) if resp.is_success
+              else f"status {resp.status_code}")
+    if reason:
+        return None, reason
+    text = law_text(resp.text)
+    if law_pages.gaps(text):
+        resp = get(client, law_pages.GOVINFO_XML.format(c=congress, n=number))
+        if resp.is_success and "<pLaw" in resp.text[:2000]:
+            text = law_pages.fill(text, resp.text)
+    return text, None
+
+
 def text_overdue(enacted: str | None, today: dt.date | None = None) -> bool:
     """Whether a law is old enough that a text GovInfo still lacks counts as missing."""
     if not enacted:
@@ -275,16 +294,11 @@ def run(conn, r2=None, since_congress: int | None = None, fetch_text: bool = Tru
                 artifact = to_artifact(bill, law_number, enacted, summary, votes)
                 if fetch_text and r2 and not (row and row[1]):
                     c, n = law_number.split("-")
-                    url = GOVINFO_TEXT.format(c=c, n=n)
-                    resp = get(client, url)
-                    # GovInfo answers a law it has not posted yet with a "Page Not Found"
-                    # page and status 200, so check the page is the law's text.
-                    reason = (pagecheck.gpo_problem(resp.text, str(resp.url)) if resp.is_success
-                              else f"status {resp.status_code}")
+                    text, reason = fetch_text(client, c, n)
                     if not reason:
                         key_ = ids.text_key(artifact["id"])
                         artifact["text_key"] = key_
-                        artifact["text_sha256"] = r2.put_text(key_, law_text(resp.text))
+                        artifact["text_sha256"] = r2.put_text(key_, text)
                         if row:
                             # Scored before its text arrived: score it again with the text.
                             db.unscore(conn, artifact["id"])
