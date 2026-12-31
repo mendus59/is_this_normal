@@ -1,5 +1,5 @@
 ---
-import { TYPES, ADMINS, BANDS, NOT_ANALYZED, CITE_USES, STANDINGS, bandLabel } from "../lib/catalog.js";
+import { TYPES, ADMINS, BANDS, NOT_ANALYZED, CITE_USES, STANDINGS, WHYS, bandLabel } from "../lib/catalog.js";
 interface Props { showSort?: boolean }
 const { showSort = false } = Astro.props;
 ---
@@ -32,12 +32,14 @@ const { showSort = false } = Astro.props;
     <legend>Normalcy</legend>
     {[...BANDS, NOT_ANALYZED].map((b) => <label class="box"><input type="checkbox" name="f-band" value={b} checked /> {bandLabel(b)}</label>)}
   </fieldset>
-  <label>Still in effect?
-    <select id="f-stand">
-      <option value="">Any</option>
-      {STANDINGS.map((s) => <option value={s.id}>{s.label}</option>)}
-    </select>
-  </label>
+  <fieldset class="boxes">
+    <legend>Still in effect?</legend>
+    {STANDINGS.map((x) => <label class="box"><input type="checkbox" name="f-stand" value={x.id} checked /> {x.label}</label>)}
+  </fieldset>
+  <fieldset class="boxes">
+    <legend>Why not in effect</legend>
+    {WHYS.map((x) => <label class="box"><input type="checkbox" name="f-why" value={x.id} checked /> {x.label}</label>)}
+  </fieldset>
   <fieldset class="boxes">
     <legend>Citation use</legend>
     {CITE_USES.map((c) => <label class="box"><input type="checkbox" name="f-cites" value={c.id} checked /> {c.label}</label>)}
@@ -55,7 +57,7 @@ const { showSort = false } = Astro.props;
   )}
   <button id="f-reset" type="button" class="reset">Clear</button>
 </form>
-<p class="hint">Search covers titles, summaries, and IDs. Tick one or more Normalcy levels to see only those. Use quotes for a phrase, OR for alternatives, and a leading minus to exclude a word. Citation use sorts each item by the worst verdict among its checked citations. "Still in effect?" reads later items: revocations, overrulings, rulings that struck something down, and repeals.</p>
+<p class="hint">Search covers titles, summaries, and IDs. Tick one or more Normalcy levels to see only those. Use quotes for a phrase, OR for alternatives, and a leading minus to exclude a word. Citation use sorts each item by the worst verdict among its checked citations. "Still in effect?" reads later items: revocations, overrulings, rulings that struck something down, and repeals. "Why not in effect" picks which of those reasons to show, for items ended in whole or in part.</p>
 
 <style>
   .filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 14px; margin: 24px 0 4px; }

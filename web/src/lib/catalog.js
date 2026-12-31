@@ -33,9 +33,20 @@ export const STANDINGS = [
   { id: "in_effect", label: "In effect" },
   { id: "ended", label: "No longer in effect" },
   { id: "partly_ended", label: "Partly no longer in effect" },
-  { id: "paused", label: "Paused by a court" },
+  // { id: "paused", label: "Paused by a court" }: add back when standing.PAUSED_LIVE is on.
 ];
 export const standKey = (a) => a.standing?.status ?? "in_effect";
+
+// Why an item is no longer in effect, in whole or in part: the later act that ended it.
+export const WHYS = [
+  { id: "revoked", label: "Revoked" },
+  { id: "superseded", label: "Superseded" },
+  { id: "overruled", label: "Overruled" },
+  { id: "struck_down", label: "Struck down" },
+  { id: "repealed", label: "Repealed" },
+];
+const WHY_IDS = new Set(WHYS.map((w) => w.id));
+export const whyKey = (a) => (WHY_IDS.has(a.standing?.action) ? a.standing.action : null);
 
 /** Short text for an item's flag: "Revoked 2021", "Overruled 2013". */
 export function standingText(s) {
@@ -87,6 +98,7 @@ export function prepare(raw) {
     bandKey: a.band ?? NOT_ANALYZED,
     citeKey: citeKey(a.citation_use),
     standKey: standKey(a),
+    whyKey: whyKey(a),
     _title: (a.title ?? "").toLowerCase(),
     _text: [a.title, a.brief, a.summary, a.id, humanize(a.subtype)].filter(Boolean).join(" \n ").toLowerCase(),
   }));
@@ -138,7 +150,7 @@ export function relevance(a, parsed) {
   return score;
 }
 
-export const DEFAULT_FILTERS = { q: "", type: "", sub: "", from: "", to: "", admin: "", band: "", cites: "", stand: "", sort: "" };
+export const DEFAULT_FILTERS = { q: "", type: "", sub: "", from: "", to: "", admin: "", band: "", cites: "", stand: "", why: "", sort: "" };
 
 export function readFilters(search = location.search) {
   const p = new URLSearchParams(search);
@@ -159,13 +171,17 @@ export function applyFilters(catalog, f, parsed = parseQuery(f.q)) {
   const to = f.to ? Number(f.to) : Infinity;
   const cites = f.cites ? new Set(f.cites.split(",")) : null;
   const bands = f.band ? new Set(f.band.split(",")) : null;
+  const stands = f.stand ? new Set(f.stand.split(",")) : null;
+  const whys = f.why ? new Set(f.why.split(",")) : null;
   return catalog.filter((a) =>
     (!cites || cites.has(a.citeKey)) &&
     (!f.type || a.type === f.type) &&
     (!f.sub || a.subtype === f.sub) &&
     (!f.admin || a.admin === f.admin) &&
     (!bands || bands.has(a.bandKey)) &&
-    (!f.stand || a.standKey === f.stand) &&
+    (!stands || stands.has(a.standKey)) &&
+    // The reason filter narrows only items that something ended; items in effect pass it.
+    (!whys || !a.whyKey || whys.has(a.whyKey)) &&
     (!(f.from || f.to) || (a.year !== null && a.year >= from && a.year <= to)) &&
     matchesQuery(a, parsed));
 }
