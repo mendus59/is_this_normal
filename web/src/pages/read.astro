@@ -60,7 +60,7 @@ import Base from "../layouts/Base.astro";
   const $ = (id) => document.getElementById(id);
   const KIND = { majority: "Opinion of the Court", unanimous: "Opinion of the Court", plurality: "Plurality",
     concurrence: "Concurrence", dissent: "Dissent", concurrence_in_part: "Concurring in part, dissenting in part",
-    opinion: "Opinion", other: "Opinion" };
+    opinion: "Opinion", other: "Opinion", syllabus: "Syllabus and counsel" };
   const readerUrl = (id) => `${base}/read/?id=${encodeURIComponent(id)}`;
   const textCache = new Map();
   const USE = { appropriate: "Appropriate", stretch: "Stretch", improper: "Improper", insufficient: "Not enough to judge" };
