@@ -78,3 +78,15 @@ def test_carry_keeps_checks_and_notes_for_unchanged_citations():
     assert ("many", [(101, 55, "stretch", None, None, "stretch", "r", True)]) in calls
     upd = [p for s, p in calls if isinstance(s, str) and s.startswith("UPDATE analysis")][0]
     assert upd[0].obj == {"summary": "s", "notes": {"101": "why"}, "cites": [101]} and upd[1] == 9
+
+
+def test_old_style_bylines_and_short_statements_stay_apart():
+    white = "Mr. Justice White, with whom concurred Mr. Justice\nHarlan, dissenting.\n" + "W. " * 80
+    short = "Mr. Justice Black concurs in the result."
+    parts = [("majority", "Fuller", "Mr. Chief Justice Fuller delivered the opinion of the Court.\n" + "F. " * 80),
+             ("dissent", "White", white), ("concurrence", "Black", short),
+             ("dissent", "Me. Justice Stewart", "Me. Justice Stewart, dissenting.\n" + "S. " * 40),
+             ("concurrence", "Me. Justice White", "Me. Justice White, concurring.\n" + "X. " * 40)]
+    new = os_.resplit(parts)
+    assert [a for _, a, _ in new] == ["Fuller", "White", "Black", "Me. Justice Stewart", "Me. Justice White"]
+    assert not os_.changed(parts, new)

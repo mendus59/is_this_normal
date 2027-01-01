@@ -22,12 +22,13 @@ import time
 from itn import db, ids
 from itn.extract import citations
 
-_JUSTICE = r"(?:Mr\.\s+|Ms\.\s+)?(?:Chief\s+Justice|CHIEF\s+JUSTICE|Justice|JUSTICE|J\s?USTICE)"
+_JUSTICE = r"(?:Mr\.\s+|Ms\.\s+|Me\.\s+)?(?:Chief\s+Justice|CHIEF\s+JUSTICE|Justice|JUSTICE|J\s?USTICE)"
 _NAME = r"(?P<name>[A-Z][A-Za-z’'-]+(?:\s+[A-Z][A-Za-z’'-]+)?)"
+_ABBR = r"\b(?:Mr|Mrs|Ms|Me|J|JJ|C)\."   # periods inside a byline ("with whom Mr. Justice Harlan")
 # A separate opinion's opening line, which may wrap: "Justice Alito, with whom Justice
 # Thomas joins, and with whom Justice\nGorsuch joins as to Part I, dissenting."
 SEPARATE = re.compile(
-    rf"^{_JUSTICE}\s+{_NAME}\s*,(?P<rest>[^.]{{0,500}}?\b(?:concurring|dissenting)\b[^.]{{0,250}}\.)"
+    rf"^{_JUSTICE}\s+{_NAME}\s*,(?P<rest>(?:[^.]|{_ABBR}){{0,500}}?\b(?:concurring|dissenting)\b(?:[^.]|{_ABBR}){{0,250}}\.)"
     r"(?:\s*[*†\d]{1,2})?[ \t]*$", re.M)
 COURT = re.compile(
     rf"^{_JUSTICE}\s+{_NAME}\s+(?P<how>delivered\s+the\s+opinion\s+of\s+the\s+Court|announced\s+the\s+judgment\s+of\s+the\s+Court)"
@@ -72,17 +73,28 @@ def openings(text: str) -> list[tuple[int, str, str]]:
     found = {}
     for rx in (COURT, SEPARATE):
         for m in rx.finditer(text):
-            found.setdefault(m.start(), _opening(m))
-    return sorted((p, k, a) for p, (k, a) in found.items())
+            if m.start() not in found:
+                found[m.start()] = (m.end(), *_opening(m))
+    out, end = [], -1
+    for p in sorted(found):
+        if p >= end:                  # not a line inside an earlier opening line
+            e, k, a = found[p]
+            out.append((p, k, a))
+            end = e
+    return out
+
+
+_TITLES = {"mr", "mrs", "ms", "me", "chief", "justice", "the", "per", "curiam"}
 
 
 def _same(a: str | None, b: str | None) -> bool:
     """Same Justice: the stored author and the byline share a first or last name word
     (stored names can carry scraps: "Breyer V", "Scalia Justice Breyer")."""
-    if not (a and b):
-        return False
-    x, y = a.lower().split(), b.lower().split()
-    return x[-1] == y[-1] or x[0] == y[0]
+    if a and b and a.strip().lower() == b.strip().lower():
+        return True
+    words = lambda s: {w for w in re.findall(r"[a-z’'-]{3,}", (s or "").lower()) if w not in _TITLES}  # noqa: E731
+    x, y = words(a), words(b)
+    return bool(x & y)
 
 
 def resplit(parts: list[tuple[str, str | None, str]]) -> list[tuple[str, str | None, str]]:
@@ -93,9 +105,10 @@ def resplit(parts: list[tuple[str, str | None, str]]) -> list[tuple[str, str | N
     # A byline cut in two: put its first half back in front of the rest.
     joined: list[list] = []
     for k, a, t in parts:
-        if joined and len(joined[-1][2]) < FRAGMENT_MAX and not openings(joined[-1][2]) \
-                and re.match(_JUSTICE, joined[-1][2].lstrip()):
-            joined[-1] = [k, a, joined[-1][2].rstrip() + "\n" + t.lstrip()]
+        last = joined[-1][2].strip() if joined else ""
+        if last and len(last) < FRAGMENT_MAX and not openings(last) and re.match(_JUSTICE, last) \
+                and not last.endswith(".") and not re.search(r"concur|dissent", last, re.I):
+            joined[-1] = [k, a or joined[-1][1], joined[-1][2].rstrip() + "\n" + t.lstrip()]
         else:
             joined.append([k, a, t])
     out: list[list] = []
