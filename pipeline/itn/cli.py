@@ -13,13 +13,13 @@ def cmd_migrate(args) -> None:
     print("Applied:", ", ".join(applied) if applied else "nothing (up to date)")
 
 
-ON_DEMAND = {"tidy-texts", "fix-pages", "opinion-breaks"}
+ON_DEMAND = {"tidy-texts", "fix-pages", "opinion-breaks", "opinion-split", "opinion-split-dry-run"}
 
 
 def cmd_ingest(args) -> None:
     from itn.ingest import (
         cap_scotus, cited_scotus, cited_usc, congress_laws, court_opinions, courtlistener_scotus, federal_register,
-        fix_pages, opinion_breaks,
+        fix_pages, opinion_breaks, opinion_split,
         scotus_bound, scotus_repair, supremecourt_gov, tidy_texts,
     )
     from itn.extract import text_citations
@@ -48,6 +48,10 @@ def cmd_ingest(args) -> None:
         "court-opinions": lambda conn: court_opinions.run(conn, max_minutes=min(args.max_minutes, 30)),
         "tidy-texts": lambda conn: tidy_texts.run(conn, r2=r2, max_minutes=args.max_minutes),
         "opinion-breaks": lambda conn: opinion_breaks.run(conn, r2=r2, max_minutes=args.max_minutes),
+        "opinion-split": lambda conn: opinion_split.run(conn, r2=r2, max_minutes=args.max_minutes,
+                                                        ids_only=args.ids or None),
+        "opinion-split-dry-run": lambda conn: opinion_split.run(conn, r2=r2, max_minutes=args.max_minutes,
+                                                                dry_run=True, ids_only=args.ids or None),
         "fix-pages": lambda conn: fix_pages.run(conn, r2=r2, max_minutes=args.max_minutes, ids=args.ids),
         "scotus": lambda conn: courtlistener_scotus.run(
             conn, r2=r2, since=args.since_date, fetch_text=not args.no_text,
@@ -679,7 +683,7 @@ def main(argv=None) -> None:
     sub.add_parser("migrate", help="apply database migrations").set_defaults(fn=cmd_migrate)
 
     ing = sub.add_parser("ingest", help="pull public records (free)")
-    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "tidy-texts", "fix-pages", "opinion-breaks"])
+    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "tidy-texts", "fix-pages", "opinion-breaks", "opinion-split", "opinion-split-dry-run"])
     ing.add_argument("--since", type=int, help="Federal Register: first year to (re)ingest")
     ing.add_argument("--since-congress", type=int, help="Congress.gov: first Congress to (re)ingest")
     ing.add_argument("--since-term", type=int, help="supremecourt.gov: first October Term to (re)ingest")
@@ -689,7 +693,8 @@ def main(argv=None) -> None:
     ing.add_argument("--max-minutes", type=float, default=95,
                      help="Congress.gov and Supreme Court: stop cleanly after this long; the next run resumes")
     ing.add_argument("--ids", nargs="*", default=[],
-                     help="fix-pages: also score these items again and re-extract their citations")
+                     help="fix-pages: also score these items again and re-extract their citations;"
+                          " opinion-split: only these rulings")
     ing.add_argument("--no-text", action="store_true", help="metadata only, skip R2 uploads")
     ing.set_defaults(fn=cmd_ingest)
 

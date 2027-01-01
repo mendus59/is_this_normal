@@ -23,6 +23,7 @@ from pypdf import PdfReader
 
 from itn import db, http, ids, ligatures
 from itn.extract import citations
+from itn.ingest import opinion_split
 from itn.http import get
 from itn.ingest import opinion_breaks
 
@@ -330,12 +331,14 @@ def run(conn, r2=None, since_term: int | None = None, fetch_text: bool = True,
                 if not parts:
                     print(f"Skipping {row['docket']}: no opinion text found", flush=True)
                     continue
+                comps = opinion_split.components(aid, [
+                    ({"id": ids.component(aid, i, kind_of(label)), "artifact_id": aid, "kind": kind_of(label),
+                      "author": author_of(label), "joined_by": [], "ord": i, "text_key": None},
+                     ligatures.fix(text))  # these PDFs drop the fi/fl ligatures
+                    for i, (label, text) in enumerate(parts)])
+                artifact["metadata"]["opinions"] = len(comps)
                 db.upsert_artifact(conn, artifact)
-                for i, (label, text) in enumerate(parts):
-                    text = ligatures.fix(text)  # these PDFs drop the fi/fl ligatures
-                    kind = kind_of(label)
-                    comp = {"id": ids.component(aid, i, kind), "artifact_id": aid, "kind": kind,
-                            "author": author_of(label), "joined_by": [], "ord": i, "text_key": None}
+                for comp, text in comps:
                     if text and fetch_text and r2:
                         comp["text_key"] = ids.component_text_key(comp["id"])
                         r2.put_text(comp["text_key"], text)

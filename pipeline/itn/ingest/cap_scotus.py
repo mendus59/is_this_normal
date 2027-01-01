@@ -15,6 +15,7 @@ import zipfile
 from itn import db, http, ids
 from itn.config import SCOPE_START
 from itn.extract import citations
+from itn.ingest import opinion_split
 from itn.http import get
 
 BASE = "https://static.case.law/us"
@@ -82,7 +83,7 @@ def to_components(aid: str, case: dict) -> list[tuple[dict, str]]:
         out.append(({"id": ids.component(aid, i, kind), "artifact_id": aid, "kind": kind,
                      "author": clean_author(op.get("author")), "joined_by": [], "ord": i,
                      "text_key": None}, (op.get("text") or "").strip()))
-    return out
+    return opinion_split.components(aid, out)
 
 
 def is_decision(case: dict) -> bool:

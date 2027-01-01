@@ -18,6 +18,7 @@ import psycopg
 from itn import db, http, ids
 from itn.config import SCOPE_START, require
 from itn.extract import citations
+from itn.ingest import opinion_split
 from itn.http import get
 from itn.ingest import supremecourt_gov
 
@@ -184,7 +185,7 @@ def to_components(aid: str, opinions: list[dict]) -> list[tuple[dict, str]]:
         out.append(({"id": cid, "artifact_id": aid, "kind": kind, "author": author,
                      "joined_by": split_names(op.get("joined_by_str")), "ord": i,
                      "text_key": None}, opinion_text(op)))
-    return out
+    return opinion_split.components(aid, out)
 
 
 def hourly_wait(resp, deadline: float | None, now: float) -> int | None:
