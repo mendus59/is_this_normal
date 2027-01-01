@@ -18,6 +18,7 @@ rulings already stored, by the repair job below.
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from itn import db, ids
 from itn.extract import citations
@@ -42,6 +43,7 @@ PREAMBLE_MAX = 12_000
 PREAMBLE_MIN = 200           # less is a page-proof notice, not worth a part of its own
 # A part this short that is only the start of a byline was cut off in the middle of it.
 FRAGMENT_MAX = 300
+READERS = 8
 # The end of one opinion filed at the top of the next (it began partway down a page): at
 # most a printed page, and only when the next opinion's opening line follows it.
 MISPLACED_MAX = 4500
@@ -192,22 +194,34 @@ def run(conn, r2, max_minutes: float = 95, dry_run: bool = False, ids_only: list
         cases.setdefault(aid, []).append((day, kind, author, key))
     conn.commit()
     fixed = 0
-    for aid, comps in cases.items():
-        if time.monotonic() > deadline:
-            log(f"Time budget reached at {aid}; resuming next run")
-            break
-        if not all(c[3] for c in comps):
-            continue
+
+    def plan(item):
+        aid, comps = item
+        if time.monotonic() > deadline or not all(c[3] for c in comps):
+            return aid, comps, None, None
         old = [(k, a, r2.get_text(key) or "") for _, k, a, key in comps]
         new = resplit(old)
-        if not changed(old, new):
-            continue
-        fixed += 1
-        log(f"  {aid}: {' | '.join(f'{k}:{a}' for k, a, _ in old)}  ->  {' | '.join(f'{k}:{a}' for k, a, _ in new)}")
-        if dry_run:
-            continue
-        write(conn, r2, aid, comps[0][0], new)
-        conn.commit()
+        return aid, comps, old, (new if changed(old, new) else None)
+
+    # Texts are read in parallel; each ruling is written on a fresh connection, because the
+    # server drops one left open through a long run.
+    with ThreadPoolExecutor(READERS) as pool:
+        for aid, comps, old, new in pool.map(plan, cases.items()):
+            if new is None:
+                continue
+            fixed += 1
+            log(f"  {aid}: {' | '.join(f'{k}:{a}' for k, a, _ in old)}  ->  {' | '.join(f'{k}:{a}' for k, a, _ in new)}")
+            if dry_run:
+                continue
+            with db.connect() as c:
+                texts = write(c, r2, aid, comps[0][0], new)
+                c.commit()
+            # Texts go up only once the database holds the new opinions: a new opinion's key
+            # can be an old one's, and a failed write must not leave the old rows reading it.
+            for key, text in texts:
+                r2.put_text(key, text)
+    if time.monotonic() > deadline:
+        log("Time budget reached; the next run picks up the rest")
     log(f"Rulings re-split{' (dry run, nothing written)' if dry_run else ''}: {fixed}")
     return fixed
 
@@ -218,20 +232,22 @@ _KEPT = ("SELECT c.to_artifact, c.pinpoint, c.raw_text, c.context_snippet, u.ana
          " JOIN citation_use u ON u.citation_id = c.id WHERE f.artifact_id = %s ORDER BY f.ord, c.id")
 
 
-def write(conn, r2, aid: str, day, parts) -> None:
+def write(conn, r2, aid: str, day, parts) -> list[tuple[str, str]]:
     """Replace a ruling's opinions and their citations. A citation whose passage is
     unchanged (same authority, pinpoint, wording and surrounding text) keeps its check, and
-    notes on it keep pointing at it; the rest are checked afresh by the next citation run."""
+    notes on it keep pointing at it; the rest are checked afresh by the next citation run.
+    Returns the (R2 key, text) pairs for the caller to upload after committing."""
     kept: dict[tuple, list] = {}
     for r in conn.execute(_KEPT, (aid,)).fetchall():
         kept.setdefault(tuple(r[:4]), []).append(r)
     conn.execute("DELETE FROM component WHERE artifact_id = %s", (aid,))
+    texts: list[tuple[str, str]] = []
     for i, (kind, author, text) in enumerate(parts):
         comp = {"id": ids.component(aid, i, kind), "artifact_id": aid, "kind": kind, "author": author,
                 "joined_by": [], "ord": i, "text_key": None}
         if r2 is not None:
             comp["text_key"] = ids.component_text_key(comp["id"])
-            r2.put_text(comp["text_key"], text)
+            texts.append((comp["text_key"], text))
         db.upsert_component(conn, comp)
         db.replace_citations(conn, comp["id"], citations.EXTRACTOR,
                              citations.extract(text, day.isoformat() if day else None))
@@ -239,6 +255,7 @@ def write(conn, r2, aid: str, day, parts) -> None:
                  " WHERE id = %s", (len(parts), aid))
     if kept:
         carry(conn, aid, kept)
+    return texts
 
 
 def carry(conn, aid: str, kept: dict[tuple, list]) -> None:
