@@ -26,6 +26,7 @@ REQUESTS_PER_RUN = 90
 REQUEST_DELAY_SECONDS = 13     # stays under 5 a minute
 RECHECK_DAYS = 3
 ENTRIES_PER_CHECK = 40
+_COURTS = {"ca13": "cafc"}   # GovInfo court code -> CourtListener id, where they differ
 _PACKAGE = re.compile(r"^USCOURTS-(?P<court>[a-z0-9]+)-(?P<docket>.+)$")
 
 
@@ -36,6 +37,10 @@ def parse_package(package_id: str) -> tuple[str, str] | None:
     if not m:
         return None
     court, docket = m.group("court"), m.group("docket")
+    court = _COURTS.get(court, court)
+    if court.startswith("ca"):
+        # Appeals dockets: GovInfo pads the number ("25-01527"), CourtListener doesn't ("25-1527").
+        docket = re.sub(r"-0+(\d)", r"-\1", docket)
     docket = re.sub(r"^(\d+)_", r"\1:", docket)
     return court, docket
 
@@ -112,6 +117,9 @@ def run(conn, r2=None, max_minutes: float = 30, **_) -> int:
     conn.commit()
     if stale:
         print(f"Re-read {len(stale)} stored docket entries under rules {standing.DOCKET_RULES_VERSION}", flush=True)
+    # Appeals cases looked up under GovInfo's padded number ("25-01527") before that was fixed.
+    conn.execute("DELETE FROM court_docket WHERE docket_id IS NULL AND (court LIKE 'ca%%' AND docket_number ~ '-0')")
+    conn.commit()
     cl = Client(require("COURTLISTENER_TOKEN"), REQUESTS_PER_RUN)
     deadline = time.monotonic() + max_minutes * 60
     cases = cases_due(conn)
@@ -123,7 +131,12 @@ def run(conn, r2=None, max_minutes: float = 30, **_) -> int:
                 break
             url = None
             if docket_id is None:
-                docket_id, url = find_docket(cl, court, number)
+                try:
+                    docket_id, url = find_docket(cl, court, number)
+                except httpx.HTTPStatusError as err:
+                    if err.response.status_code != 400:
+                        raise
+                    print(f"  {package}: CourtListener rejected the lookup ({court} {number})", flush=True)
                 conn.execute(
                     "INSERT INTO court_docket (case_key, court, docket_number, docket_id, url, checked_at)"
                     " VALUES (%s, %s, %s, %s, %s, %s)"

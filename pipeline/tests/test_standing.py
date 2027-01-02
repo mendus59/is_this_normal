@@ -167,6 +167,8 @@ def test_docket_outcome():
     assert st.docket_outcome("ORDER denying 30 Motion for Stay Pending Appeal") == "blocked"
     assert st.docket_outcome("ORDER denying 12 Motion for Preliminary Injunction") is None
     assert st.docket_outcome("NOTICE OF APPEAL by Donald J. Trump") is None
+    assert st.docket_outcome("Proposed Order PRELIMINARY INJUNCTION RE 81 ORDER GRANTING IN PART 47 MOTION") is None
+    assert st.docket_outcome("PRELIMINARY INJUNCTION ORDER. Signed by Judge Jon S. Tigar on 06/13/2025.") == "blocked"
     assert st.docket_outcome("Order Granting Joint Motion To Extend Briefing Schedule Regarding Motion For "
                              "Temporary Restraining Order. Responses due by 12/10/2025") is None
     assert st.docket_outcome("ORDER granting 20 Motion for Leave to File Excess Pages re Motion for Preliminary Injunction") is None

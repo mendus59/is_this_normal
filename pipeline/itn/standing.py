@@ -545,7 +545,7 @@ def court_outcome(text: str) -> tuple[str | None, str]:
 
 # Docket entry text, as clerks write it: "ORDER granting 12 Motion for Preliminary Injunction",
 # "ORDER of USCA as to 45 Notice of Appeal: the motion for stay pending appeal is GRANTED".
-DOCKET_RULES_VERSION = "2"
+DOCKET_RULES_VERSION = "3"
 _ENTRY_RELIEF = (r"(?:preliminary\s+injunction|temporary\s+restraining\s+order|\bTRO\b|injunctive\s+relief|"
                  r"permanent\s+injunction|stay\s+(?:under|pursuant\s+to)[^.;]{0,30}705|705\s+stay|vacatur|summary\s+judgment)")
 _ENTRY_UNBLOCKED = re.compile(
@@ -564,7 +564,7 @@ _ENTRY_PARTIAL = re.compile(r"\bin\s+part\b", re.IGNORECASE)
 _ENTRY_PROCEDURAL = re.compile(
     r"\b(?:extend|extension|schedul|briefing|leave\s+to|expedite|page\s+limit|excess\s+pages|hearing|pro\s+hac|seal|amend|"
     r"deadline|consolidat|interven|amicus|enlarge|time\s+to|continu|withdraw|substitut|status\s+report|"
-    r"supplement|reply|respon[sd])", re.IGNORECASE)
+    r"supplement|reply|respon[sd]|proposed)", re.IGNORECASE)
 _ENTRY_RELIEF_RE = re.compile(_ENTRY_RELIEF + r"|stay\s+pending|administrative\s+stay|injunction", re.IGNORECASE)
 
 
