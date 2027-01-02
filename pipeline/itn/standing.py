@@ -545,7 +545,7 @@ def court_outcome(text: str) -> tuple[str | None, str]:
 
 # Docket entry text, as clerks write it: "ORDER granting 12 Motion for Preliminary Injunction",
 # "ORDER of USCA as to 45 Notice of Appeal: the motion for stay pending appeal is GRANTED".
-DOCKET_RULES_VERSION = "1"
+DOCKET_RULES_VERSION = "2"
 _ENTRY_RELIEF = (r"(?:preliminary\s+injunction|temporary\s+restraining\s+order|\bTRO\b|injunctive\s+relief|"
                  r"permanent\s+injunction|stay\s+(?:under|pursuant\s+to)[^.;]{0,30}705|705\s+stay|vacatur|summary\s+judgment)")
 _ENTRY_UNBLOCKED = re.compile(
@@ -559,6 +559,13 @@ _ENTRY_BLOCKED = re.compile(
     r"|^\s*(?:PRELIMINARY\s+INJUNCTION|TEMPORARY\s+RESTRAINING\s+ORDER|PERMANENT\s+INJUNCTION)\b"
     r"|\bdenying\b[^.;]{0,80}\bstay\s+pending\s+appeal\b", re.IGNORECASE)
 _ENTRY_PARTIAL = re.compile(r"\bin\s+part\b", re.IGNORECASE)
+# Orders on housekeeping motions that merely mention the relief ("granting motion to extend the
+# briefing schedule on the motion for a TRO").
+_ENTRY_PROCEDURAL = re.compile(
+    r"\b(?:extend|extension|schedul|briefing|leave\s+to|expedite|page\s+limit|excess\s+pages|hearing|pro\s+hac|seal|amend|"
+    r"deadline|consolidat|interven|amicus|enlarge|time\s+to|continu|withdraw|substitut|status\s+report|"
+    r"supplement|reply|respon[sd])", re.IGNORECASE)
+_ENTRY_RELIEF_RE = re.compile(_ENTRY_RELIEF + r"|stay\s+pending|administrative\s+stay|injunction", re.IGNORECASE)
 
 
 def docket_outcome(description: str) -> str | None:
@@ -566,6 +573,10 @@ def docket_outcome(description: str) -> str | None:
     only "in part" is read as blocking; staying or undoing an injunction, even in part, is not
     read as unblocking, since what remains blocked is unknown."""
     d = description or ""
+    # Look only at the words before the relief is named, where a housekeeping motion shows.
+    relief = _ENTRY_RELIEF_RE.search(d)
+    if relief and _ENTRY_PROCEDURAL.search(d[:relief.start()]):
+        return None
     if _ENTRY_UNBLOCKED.search(d):
         return None if _ENTRY_PARTIAL.search(d) else "unblocked"
     if _ENTRY_BLOCKED.search(d):
