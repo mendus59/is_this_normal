@@ -18,7 +18,7 @@ ON_DEMAND = {"tidy-texts", "fix-pages", "opinion-breaks", "opinion-split", "opin
 
 def cmd_ingest(args) -> None:
     from itn.ingest import (
-        cap_scotus, cited_scotus, cited_usc, congress_laws, court_opinions, courtlistener_scotus, federal_register,
+        cap_scotus, cited_scotus, cited_usc, congress_laws, court_dockets, court_opinions, courtlistener_scotus, federal_register,
         fix_pages, opinion_breaks, opinion_split,
         scotus_bound, scotus_repair, supremecourt_gov, tidy_texts,
     )
@@ -46,6 +46,7 @@ def cmd_ingest(args) -> None:
             conn, r2=r2, fetch_text=not args.no_text, max_minutes=args.scotus_minutes),
         "scotus-repair": lambda conn: scotus_repair.run(conn, r2=r2),
         "court-opinions": lambda conn: court_opinions.run(conn, max_minutes=min(args.max_minutes, 30)),
+        "court-dockets": lambda conn: court_dockets.run(conn, max_minutes=min(args.max_minutes, 30)),
         "tidy-texts": lambda conn: tidy_texts.run(conn, r2=r2, max_minutes=args.max_minutes),
         "opinion-breaks": lambda conn: opinion_breaks.run(conn, r2=r2, max_minutes=args.max_minutes),
         "opinion-split": lambda conn: opinion_split.run(conn, r2=r2, max_minutes=args.max_minutes,
@@ -683,7 +684,7 @@ def main(argv=None) -> None:
     sub.add_parser("migrate", help="apply database migrations").set_defaults(fn=cmd_migrate)
 
     ing = sub.add_parser("ingest", help="pull public records (free)")
-    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "tidy-texts", "fix-pages", "opinion-breaks", "opinion-split", "opinion-split-dry-run"])
+    ing.add_argument("sources", nargs="*", choices=["federal-register", "congress-laws", "scotus-bulk", "scotus-gov", "scotus-bound", "scotus", "cited-scotus", "text-citations", "cited-usc", "scotus-repair", "court-opinions", "court-dockets", "tidy-texts", "fix-pages", "opinion-breaks", "opinion-split", "opinion-split-dry-run"])
     ing.add_argument("--since", type=int, help="Federal Register: first year to (re)ingest")
     ing.add_argument("--since-congress", type=int, help="Congress.gov: first Congress to (re)ingest")
     ing.add_argument("--since-term", type=int, help="supremecourt.gov: first October Term to (re)ingest")

@@ -10,7 +10,7 @@ Is a Supreme Court ruling, executive action or contentious law "normal"?
 - Gives each item a plain-language summary and its full text as clean paragraphs, laid out by section.
 - Explains each rating, linking the closest earlier items or showing how similar situations were handled before.
 - Ingests public records daily (Federal Register, Congress, Supreme Court) and scores new entries within a small budget.
-- Flags items no longer in effect (revoked, overruled, struck down or repealed), read from the records that came after.
+- Flags items no longer in effect (revoked, overruled, struck down or repealed) or paused by a court, and filters by why.
 - Marks each checked citation as appropriate, a stretch, or improper, explains each flagged one in plain words, and filters by it.
 <!-- site-summary:end -->
 

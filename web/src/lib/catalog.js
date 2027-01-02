@@ -33,7 +33,7 @@ export const STANDINGS = [
   { id: "in_effect", label: "In effect" },
   { id: "ended", label: "No longer in effect" },
   { id: "partly_ended", label: "Partly no longer in effect" },
-  // { id: "paused", label: "Paused by a court" }: add back when standing.PAUSED_LIVE is on.
+  { id: "paused", label: "Paused by a court" },
 ];
 export const standKey = (a) => a.standing?.status ?? "in_effect";
 

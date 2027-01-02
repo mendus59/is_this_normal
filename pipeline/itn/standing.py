@@ -543,10 +543,53 @@ def court_outcome(text: str) -> tuple[str | None, str]:
     return None, ""
 
 
+# Docket entry text, as clerks write it: "ORDER granting 12 Motion for Preliminary Injunction",
+# "ORDER of USCA as to 45 Notice of Appeal: the motion for stay pending appeal is GRANTED".
+DOCKET_RULES_VERSION = "1"
+_ENTRY_RELIEF = (r"(?:preliminary\s+injunction|temporary\s+restraining\s+order|\bTRO\b|injunctive\s+relief|"
+                 r"permanent\s+injunction|stay\s+(?:under|pursuant\s+to)[^.;]{0,30}705|705\s+stay|vacatur|summary\s+judgment)")
+_ENTRY_UNBLOCKED = re.compile(
+    r"\b(?:granting|grants|GRANTED|granted)\b[^.;]{0,120}\b(?:stay\s+pending\s+(?:appeal|review|certiorari)|"
+    r"administrative\s+stay|stay\s+of\s+(?:the\s+)?(?:preliminary\s+)?injunction)"
+    r"|\bstay\s+pending\s+(?:appeal|review)\b[^.;]{0,60}\b(?:is\s+)?GRANTED\b"
+    r"|\binjunction\b[^.;]{0,80}\b(?:is\s+)?(?:VACATED|vacated|REVERSED|reversed|DISSOLVED|dissolved|STAYED|stayed)\b"
+    r"|\bMANDATE\b[^.;]{0,120}\b(?:REVERSED|VACATED|reversed|vacated)\b", re.IGNORECASE)
+_ENTRY_BLOCKED = re.compile(
+    rf"\b(?:ORDER|MEMORANDUM\s+(?:OPINION\s+)?AND\s+ORDER|OPINION\s+AND\s+ORDER)\b[^.;]{{0,60}}\bgranting\b[^.;]{{0,120}}{_ENTRY_RELIEF}"
+    r"|^\s*(?:PRELIMINARY\s+INJUNCTION|TEMPORARY\s+RESTRAINING\s+ORDER|PERMANENT\s+INJUNCTION)\b"
+    r"|\bdenying\b[^.;]{0,80}\bstay\s+pending\s+appeal\b", re.IGNORECASE)
+_ENTRY_PARTIAL = re.compile(r"\bin\s+part\b", re.IGNORECASE)
+
+
+def docket_outcome(description: str) -> str | None:
+    """"blocked", "unblocked" or None for one docket entry's text. An order granting relief
+    only "in part" is read as blocking; staying or undoing an injunction, even in part, is not
+    read as unblocking, since what remains blocked is unknown."""
+    d = description or ""
+    if _ENTRY_UNBLOCKED.search(d):
+        return None if _ENTRY_PARTIAL.search(d) else "unblocked"
+    if _ENTRY_BLOCKED.search(d):
+        return "blocked"
+    return None
+
+
+def docket_events(rows) -> list[dict]:
+    """Stored rows for docket entries that blocked or unblocked the order their case is about.
+    rows: (case_key, court, url, date_filed, description, outcome, subjects)."""
+    out = []
+    for case_key, court, url, date, description, outcome, subjects in rows:
+        if outcome not in ("blocked", "unblocked") or not subjects:
+            continue
+        out.append({"artifact_id": subjects[0], "action": outcome, "partial": False, "by_id": None,
+                    "by_title": f"Docket entry, {case_key.removeprefix('USCOURTS-')} ({court})", "by_date": date,
+                    "by_url": url, "quote": (description or "")[:400], "rule": "docket"})
+    return out
+
+
 # --- Resolving events to items and storing them ------------------------------------------
 
-# Whether the paused-by-a-court flag is published. Off until its first results are reviewed.
-PAUSED_LIVE = False
+# Whether the paused-by-a-court flag is published (Patrick reviewed the first list, 2027-01-02).
+PAUSED_LIVE = True
 CONTROLLING = ("majority", "plurality", "unanimous", "opinion", "per_curiam", "lead")
 ENDING = ("revoked", "superseded", "overruled", "struck_down", "repealed")
 LABELS = {"revoked": "Revoked", "superseded": "Superseded", "overruled": "Overruled",
@@ -794,6 +837,12 @@ def run(conn, r2, max_minutes: float = 40, **_) -> int:
     events += court_events(conn.execute(
         "SELECT granule_id, court, title, date_issued, url, subjects, outcome, quote FROM court_opinion"
         " WHERE outcome IS NOT NULL").fetchall())
+    # A case's subject is the order its opinions are about.
+    events += docket_events(conn.execute(
+        "SELECT o.case_key, d.court, d.url, o.date_filed, o.description, o.outcome,"
+        " (SELECT p.subjects FROM court_opinion p WHERE p.package_id = o.case_key AND jsonb_array_length(p.subjects) > 0"
+        "  ORDER BY p.date_issued DESC LIMIT 1)"
+        " FROM court_order o JOIN court_docket d ON d.case_key = o.case_key WHERE o.outcome IS NOT NULL").fetchall())
     with conn.transaction():
         conn.execute("DELETE FROM standing_event")
         with conn.cursor() as cur:

@@ -156,3 +156,24 @@ def test_resolve_events_orders_and_prefers_text():
     # An "earlier" item dated after its revoker is ignored.
     got = st.resolve_events(index, {}, {"eo/13823": "Revoked by: EO 13492"})
     assert got == []
+
+
+def test_docket_outcome():
+    assert st.docket_outcome("ORDER granting 12 Motion for Preliminary Injunction. Signed by Judge X on 3/28/2025.") == "blocked"
+    assert st.docket_outcome("MEMORANDUM OPINION AND ORDER granting in part 5 Motion for Temporary Restraining Order") == "blocked"
+    assert st.docket_outcome("PRELIMINARY INJUNCTION. Signed by Judge Y.") == "blocked"
+    assert st.docket_outcome("ORDER of USCA as to 40 Notice of Appeal: motion for stay pending appeal is GRANTED") == "unblocked"
+    assert st.docket_outcome("ORDER of USCA granting in part stay pending appeal") is None
+    assert st.docket_outcome("ORDER denying 30 Motion for Stay Pending Appeal") == "blocked"
+    assert st.docket_outcome("ORDER denying 12 Motion for Preliminary Injunction") is None
+    assert st.docket_outcome("NOTICE OF APPEAL by Donald J. Trump") is None
+
+
+def test_docket_events_use_the_case_subject():
+    rows = [("USCOURTS-dcd-1_25-cv-01775", "dcd", "https://www.courtlistener.com/docket/1/x/", dt.date(2026, 7, 1),
+             "ORDER of USCA granting stay pending appeal", "unblocked", ["eo/14151"])]
+    got = st.docket_events(rows)
+    assert got[0]["artifact_id"] == "eo/14151" and got[0]["action"] == "unblocked" and got[0]["rule"] == "docket"
+    # The later stay clears an earlier pause.
+    paused = [_ev("blocked", "2026-06-30")]
+    assert st.summarize(paused + [{**got[0]}], paused_live=True) is None
