@@ -11,6 +11,7 @@ CourtListener allows this project's token about 50 requests an hour and 125 a da
 run spends at most REQUESTS_PER_RUN, re-checking the least recently checked cases first.
 """
 
+import datetime as dt
 import re
 import time
 
@@ -102,6 +103,15 @@ def entry_text(entry: dict) -> str:
 
 
 def run(conn, r2=None, max_minutes: float = 30, **_) -> int:
+    # Re-read stored entries when the rules change; no requests needed.
+    stale = conn.execute("SELECT case_key, entry_number, description FROM court_order WHERE rules_version <> %s",
+                         (standing.DOCKET_RULES_VERSION,)).fetchall()
+    for case_key, entry, text in stale:
+        conn.execute("UPDATE court_order SET outcome = %s, rules_version = %s WHERE case_key = %s AND entry_number = %s",
+                     (standing.docket_outcome(text), standing.DOCKET_RULES_VERSION, case_key, entry))
+    conn.commit()
+    if stale:
+        print(f"Re-read {len(stale)} stored docket entries under rules {standing.DOCKET_RULES_VERSION}", flush=True)
     cl = Client(require("COURTLISTENER_TOKEN"), REQUESTS_PER_RUN)
     deadline = time.monotonic() + max_minutes * 60
     cases = cases_due(conn)
@@ -116,9 +126,11 @@ def run(conn, r2=None, max_minutes: float = 30, **_) -> int:
                 docket_id, url = find_docket(cl, court, number)
                 conn.execute(
                     "INSERT INTO court_docket (case_key, court, docket_number, docket_id, url, checked_at)"
-                    " VALUES (%s, %s, %s, %s, %s, CASE WHEN %s IS NULL THEN now() END)"
+                    " VALUES (%s, %s, %s, %s, %s, %s)"
                     " ON CONFLICT (case_key) DO UPDATE SET docket_id = EXCLUDED.docket_id, url = EXCLUDED.url,"
-                    " checked_at = EXCLUDED.checked_at", (package, court, number, docket_id, url, docket_id))
+                    " checked_at = EXCLUDED.checked_at",
+                    # A case not in RECAP counts as checked; a found one is marked once its entries are read.
+                    (package, court, number, docket_id, url, None if docket_id else dt.datetime.now(dt.timezone.utc)))
                 conn.commit()
                 if docket_id is None:
                     print(f"  {package}: not in RECAP", flush=True)
