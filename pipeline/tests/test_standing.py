@@ -180,6 +180,8 @@ def test_docket_events_use_the_case_subject():
     rows = [("USCOURTS-dcd-1_25-cv-01775", "dcd", "https://www.courtlistener.com/docket/1/x/", dt.date(2026, 7, 1),
              "ORDER of USCA granting stay pending appeal", "unblocked", ["eo/14151"])]
     got = st.docket_events(rows)
+    assert st.docket_events([rows[0] + ("Smith v. Trump (United States District Court District of Columbia)",)])[0]["by_title"] \
+        == "Smith v. Trump (United States District Court District of Columbia), docket entry"
     assert got[0]["artifact_id"] == "eo/14151" and got[0]["action"] == "unblocked" and got[0]["rule"] == "docket"
     # The later stay clears an earlier pause.
     paused = [_ev("blocked", "2026-06-30")]

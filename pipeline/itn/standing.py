@@ -586,13 +586,16 @@ def docket_outcome(description: str) -> str | None:
 
 def docket_events(rows) -> list[dict]:
     """Stored rows for docket entries that blocked or unblocked the order their case is about.
-    rows: (case_key, court, url, date_filed, description, outcome, subjects)."""
+    rows: (case_key, court, url, date_filed, description, outcome, subjects[, case title])."""
     out = []
-    for case_key, court, url, date, description, outcome, subjects in rows:
+    for row in rows:
+        case_key, court, url, date, description, outcome, subjects = row[:7]
+        case = row[7] if len(row) > 7 else None
         if outcome not in ("blocked", "unblocked") or not subjects:
             continue
         out.append({"artifact_id": subjects[0], "action": outcome, "partial": False, "by_id": None,
-                    "by_title": f"Docket entry, {case_key.removeprefix('USCOURTS-')} ({court})", "by_date": date,
+                    "by_title": f"{case}, docket entry" if case else f"Docket entry, {case_key.removeprefix('USCOURTS-')} ({court})",
+                    "by_date": date,
                     "by_url": url, "quote": (description or "")[:400], "rule": "docket"})
     return out
 
@@ -852,6 +855,8 @@ def run(conn, r2, max_minutes: float = 40, **_) -> int:
     events += docket_events(conn.execute(
         "SELECT o.case_key, d.court, d.url, o.date_filed, o.description, o.outcome,"
         " (SELECT p.subjects FROM court_opinion p WHERE p.package_id = o.case_key AND jsonb_array_length(p.subjects) > 0"
+        "  ORDER BY p.date_issued DESC LIMIT 1)"
+        ", (SELECT p.title FROM court_opinion p WHERE p.package_id = o.case_key AND p.title IS NOT NULL"
         "  ORDER BY p.date_issued DESC LIMIT 1)"
         " FROM court_order o JOIN court_docket d ON d.case_key = o.case_key WHERE o.outcome IS NOT NULL").fetchall())
     with conn.transaction():
